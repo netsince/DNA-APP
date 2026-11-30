@@ -22,7 +22,9 @@ import 'spec/settings_spec.dart';
 
 const String _switchTitle = '自由剪图';
 const String _switchSubtitle = '所有图片编辑器都不再限制比例';
-const String _switchHint = '关闭时角色卡 1:1 / 16:9 / 9:16、TA 形象、社区头像按固定比例锁定。';
+// 原来这句 43 字，把三个槽位的比例与「锁定」的机制都写进来了；常驻说明
+// 只需要说清「关掉会怎样」。
+const String _switchHint = '关掉后各槽位按固定比例锁定。';
 
 const String _ratioNoticeTitle = '服务端比例校验';
 const String _ratioNoticeBody =
@@ -62,7 +64,7 @@ final FieldsEntry freeImageCropEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'freeImageCrop.notice',
       icon: Icons.info_outline,
-      title: '说明',
+      title: '补充说明',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'freeImageCrop.serverRatioNotice',

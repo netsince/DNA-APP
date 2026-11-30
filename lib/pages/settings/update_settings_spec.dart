@@ -27,7 +27,7 @@ const String _autoSubtitle = '每次启动自动检查一次';
 const String _autoHint = '关闭后仅在你手动点击时检查';
 
 const String _checkTitle = '立即检查更新';
-const String _checkSubtitle = '查询 GitHub 最新发布版本';
+const String _checkSubtitle = '查 GitHub 最新版本';
 const String _checkingTitle = '正在检查…';
 
 /// 手动检查一次：有新版就弹更新窗口，否则提示已是最新。
@@ -112,7 +112,7 @@ final FieldsEntry updateCheckEntry = FieldsEntry(
       id: 'updateCheck.manual',
       icon: Icons.wifi_tethering,
       title: '手动检查',
-      description: '只读发布信息,不自动下载。',
+      description: '只读发布信息，不自动下载。',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'updateCheck.checkNow',
