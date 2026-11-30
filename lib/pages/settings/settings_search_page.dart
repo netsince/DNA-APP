@@ -187,7 +187,7 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
-            hintText: '搜索设置（如：深色、气泡、音色、备份）',
+            hintText: '搜索设置',
             border: InputBorder.none,
           ),
           onChanged: (String v) => setState(() => _query = v),
