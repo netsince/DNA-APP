@@ -102,7 +102,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  FitText('输入命令并执行。命令大小写敏感。请确保您清楚自己在做什么。',
+                  FitText('命令大小写敏感，执行后无法撤销。',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                   const SizedBox(height: 16),
                   TextField(
@@ -161,7 +161,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
               child: ListTile(
                 leading: const Icon(Icons.restart_alt),
                 title: const FitText('重新进入 OOBE'),
-                subtitle: const FitText('重新进入首次启动引导流程。'),
+                subtitle: const FitText('重新走一遍首次启动引导'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _restartOobe,
               ),
