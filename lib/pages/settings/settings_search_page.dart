@@ -220,7 +220,9 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
                           color: Theme.of(context).colorScheme.primary,
                         ),
                         title: FitText(hit.title),
-                        subtitle: FitText('${hit.group} · ${hit.subtitle}'),
+                        // 结果按分组分区展示，分组名已经是分区标题；行内再拼一遍
+                  // 就是同一句读两遍，还把副标题挤成「分组 · 条目 · 段」三级。
+                  subtitle: FitText(hit.subtitle),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _open(hit),
                       ),
