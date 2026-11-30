@@ -189,7 +189,9 @@ final FieldsEntry samplerEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'sampler.presets',
       icon: Icons.auto_awesome_outlined,
-      title: '场景预设',
+      // 段名原来也叫「场景预设」，与段内第一条同名；段名改成「预设」，
+      // 段内那条继续叫「场景预设」——段做分类，条目做身份。
+      title: '预设',
       description: '套用典型场景参数，下方会同步更新。',
       items: <SettingItemSpec>[
         SettingAction(

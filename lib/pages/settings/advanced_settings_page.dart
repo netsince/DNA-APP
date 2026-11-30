@@ -102,7 +102,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  FitText('命令大小写敏感，执行后无法撤销。',
+                  FitText('输入命令并执行。命令大小写敏感。请确保您清楚自己在做什么。',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                   const SizedBox(height: 16),
                   TextField(
