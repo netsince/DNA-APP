@@ -14,6 +14,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/app_settings.dart';
 import '../../state/app_controller.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/fit_text.dart';
@@ -75,18 +76,21 @@ final FieldsEntry conversationAdvancedEntry = FieldsEntry(
       icon: Icons.touch_app_outlined,
       title: '消息操作',
       description: '在消息上长按或右键时，能做哪些事。',
+      summaryOf: (AppSettings s) =>
+          '删除单条${s.allowDeleteMessage ? '已开' : '已关'} · '
+          '另起剧情${s.enableForking ? '已开' : '已关'}',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'conversationAdvanced.allowDeleteMessage',
           title: '删除单条消息',
-          subtitle: '只删掉选中的那一条。',
+          subtitle: '只删选中的一条',
           key: 'allowDeleteMessage',
           defaultValue: false,
         ),
         SettingToggle(
           id: 'conversationAdvanced.enableForking',
           title: '从任意处另起剧情',
-          subtitle: '以某条消息为起点开一条新支线。',
+          subtitle: '从这条消息开新支线',
           key: 'enableForking',
           defaultValue: false,
         ),
@@ -97,13 +101,16 @@ final FieldsEntry conversationAdvancedEntry = FieldsEntry(
       icon: Icons.auto_fix_high_outlined,
       title: '文本处理',
       description: 'AI 发来的内容在显示前会做哪些加工。',
+      summaryOf: (AppSettings s) =>
+          '清洗规则 ${s.regexRules.length} 条 · '
+          '${s.enableRegexReplacement ? '已启用' : '未启用'}',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'conversationAdvanced.enableCommandMacros',
           title: '解析动态占位符',
           // 旧页面这句带句号共 25 字，超过设置区副标题 24 字的上限；
           // 去掉句号即可等价保留全部信息，不必把它降级成常驻提示。
-          subtitle: '支持 {{char}}、{{user}} 等写法',
+          subtitle: '把 {{char}} 换成角色名',
           key: 'enableCommandMacros',
           defaultValue: true,
         ),
@@ -116,7 +123,7 @@ final FieldsEntry conversationAdvancedEntry = FieldsEntry(
         SettingToggle(
           id: 'conversationAdvanced.enableRegexReplacement',
           title: '正则文本清洗',
-          subtitle: '按自定义规则过滤或替换消息内容。',
+          subtitle: '按规则过滤或替换内容',
           key: 'enableRegexReplacement',
           defaultValue: true,
         ),

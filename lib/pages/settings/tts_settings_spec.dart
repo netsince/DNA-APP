@@ -150,8 +150,9 @@ final FieldsEntry bgmEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'tts.bgm',
       icon: Icons.music_note_outlined,
-      title: '角色背景音乐',
+      title: '播放与音量',
       description: '进入聊天时播放角色的专属配乐。',
+      summaryOf: (AppSettings s) => '音量 ${s.bgmVolume}%',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'tts.bgmNotice',
@@ -166,7 +167,7 @@ final FieldsEntry bgmEntry = FieldsEntry(
         SettingInt(
           id: 'tts.bgmVolume',
           title: '背景音乐音量',
-          hint: '朗读台词或语音输入时音量会自动调小，结束后恢复。',
+          hint: '朗读或语音输入时会自动调小',
           key: 'bgmVolume',
           defaultValue: 50,
           min: 0,
@@ -178,7 +179,7 @@ final FieldsEntry bgmEntry = FieldsEntry(
         SettingToggle(
           id: 'tts.bgmSizeUnlocked',
           title: '允许超过 10MB 音乐',
-          subtitle: '开启后可选更大的音频文件。',
+          subtitle: '可选更大音频文件。',
           key: 'bgmSizeLimitUnlocked',
         ),
       ],
