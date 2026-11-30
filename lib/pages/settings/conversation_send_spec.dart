@@ -35,24 +35,28 @@ import 'spec/settings_spec.dart';
 // 动作项的 title/subtitle 在声明里只服务搜索与断言，真正渲染的是 builder；
 // 两边共用同一份常量，免得同一条文案写两遍后各改各的。
 
-const String _enterToSendTitle = '回车键按键行为';
+const String _enterToSendTitle = '回车键';
 const String _enterToSendSubtitle = '输入栏按回车时做什么';
-const String _enterToSendHint = '补充：长按发送按钮可以连续发送多条。';
-const String _sendOnEnterLabel = '回车发送，Shift + 回车换行';
-const String _newlineOnEnterLabel = '回车换行，Shift + 回车发送';
+// 原来这里还有一句「补充：长按发送按钮可以连续发送多条。」——它讲的是发送
+// 按钮的长按行为，挂在「回车键」这一项下面既不对题，也让本项多出第三行。
+const String _enterToSendHint = 'Shift + 回车是另一个动作';
+const String _sendOnEnterLabel = '回车发送';
+const String _newlineOnEnterLabel = '回车换行';
 
 const String _parenTitle = '括号快捷键';
-const String _parenSubtitle = '只影响输入栏';
+// 「只影响输入栏」是一句没有主语的裸标签：影响什么、在哪影响都没说。
+const String _parenSubtitle = '输入栏里的（）按钮';
 
 const String _inspireTitle = '灵感附带最近摘要';
-const String _inspireSubtitle = '更贴合上下文';
+const String _inspireSubtitle = '带摘要，更贴合前文';
 
-const String _retryTitle = '重说按顺序单次发起';
-const String _retrySubtitle = '减轻服务压力';
-const String _retryHint = '关闭「重说按顺序单次发起」时，会同时并发请求 3 次。';
+const String _retryTitle = '重说逐个发送';
+const String _retrySubtitle = '避免并发 3 次请求';
+// 标题与说明已经把这个开关讲完了，原来的 hint 只是把标题又念了一遍。
+const String _retryHint = '';
 
 const String _quickRepliesTitle = '管理快速回复';
-const String _quickRepliesSubtitle = '添加、编辑或删除常用短句。';
+const String _quickRepliesSubtitle = '添加、编辑或删除常用短句';
 
 // 这三条短说明在旧交互里是行内（开关右侧同一行），所以 builder 走
 // SettingSwitch.description；声明里的 subtitle 只为搜索，文案共用同一份。

@@ -12,6 +12,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import '../../models/app_settings.dart';
 
 import '../../services/tts/tts_service.dart';
 import '../../state/app_controller.dart';
@@ -77,17 +78,19 @@ final FieldsEntry ttsEntry = FieldsEntry(
       id: 'tts.readAloud',
       icon: Icons.record_voice_over_outlined,
       title: '语音朗读',
-      description: '让 AI 的消息可以朗读出来。',
+      description: '把 AI 的消息念出来。',
+      summaryOf: (AppSettings s) => s.ttsEnabled ? '已开启' : '已关闭',
       // 旧页面这张卡带 Beta 标记 —— 提示「该功能仍在打磨」。
       trailing: const BetaTag(),
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'tts.enabled',
-          title: '启用端侧语音合成',
+          // 段名已经叫「语音朗读」，条目再说一遍就重复；这里只说开关本身。
+          title: '朗读新消息',
           // 副标题是状态指示（就绪 / 未就绪各一句），声明里用 subtitleOf 表达。
           subtitleOf: (SettingsRuntime r) => r.ttsModelsReady == true
-              ? '模型已就绪，随时可朗读。'
-              : '需先下载下方的语音模型。',
+              ? '模型已就绪，随时可朗读'
+              : '需先下载下方模型',
           key: 'ttsEnabled',
           // 旧页面：模型没就绪时开关置灰（value 还强制显示为 false）。
           // 运行态由 ttsEntry.resolveRuntime 探测后传进来。
@@ -96,7 +99,7 @@ final FieldsEntry ttsEntry = FieldsEntry(
         SettingToggle(
           id: 'tts.quoteOnly',
           title: '只读引号里的台词',
-          subtitle: '跳过动作与旁白，只念说话内容。',
+          subtitle: '跳过动作与旁白，只念说话内容',
           key: 'ttsQuoteOnly',
           defaultValue: true,
         ),
@@ -111,7 +114,7 @@ final FieldsEntry ttsEntry = FieldsEntry(
         SettingAction(
           id: 'tts.globalSeed',
           title: _seedTitle,
-          subtitle: '留空表示用默认值，相同种子音色稳定',
+          subtitle: '留空用默认，相同种子音色稳定',
           builder: (BuildContext context, AppController controller) =>
               _GlobalSeedSetting(controller: controller),
         ),
