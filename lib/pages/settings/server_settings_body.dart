@@ -102,7 +102,7 @@ class _ServerSettingsBodyState extends State<ServerSettingsBody> {
             padding: AppInsets.card,
             children: [
               const Text(
-                'DNAISLAND 后端地址',
+                '服务器地址',
                 style: TextStyle(
                   fontWeight: FontWeight.w500,
                   fontSize: AppFontSize.subtitle,
@@ -110,7 +110,7 @@ class _ServerSettingsBodyState extends State<ServerSettingsBody> {
               ),
               const SizedBox(height: 8),
               Text(
-                'DNAISLAND 是开源项目，默认使用官方服务器；你也可以填写自建服务器的地址。',
+                '默认用官方服务器，也可填自建地址。',
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),

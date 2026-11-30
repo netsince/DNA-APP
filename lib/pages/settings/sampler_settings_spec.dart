@@ -231,7 +231,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.temperature',
           title: '温度 (Temperature)',
-          hint: '越低越确定、严谨；越高越发散、富有想象力。默认 0.70。',
+          hint: '越低越稳定，越高越发散',
           key: 'temperature',
           defaultValue: _kTemperature,
           min: 0.0,
@@ -242,7 +242,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.frequencyPenalty',
           title: '频率惩罚 (Frequency Penalty)',
-          hint: '按词语出现的绝对次数施加惩罚，降低复读倾向。默认 0.00。',
+          hint: '出现越多越降权，抑制复读',
           key: 'frequencyPenalty',
           defaultValue: _kFrequencyPenalty,
           min: 0.0,
@@ -253,7 +253,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.presencePenalty',
           title: '存在惩罚 (Presence Penalty)',
-          hint: '词语出现过就施加固定惩罚，鼓励引入新话题。默认 0.00。',
+          hint: '出现过就降权，鼓励新话题',
           key: 'presencePenalty',
           defaultValue: _kPresencePenalty,
           min: 0.0,
@@ -266,13 +266,13 @@ final FieldsEntry samplerEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'sampler.advanced',
       icon: Icons.filter_alt_outlined,
-      title: '进阶核采样与惩罚',
+      title: '进阶参数',
       description: '多数模型无需调整。',
       items: <SettingItemSpec>[
         SettingDouble(
           id: 'sampler.topP',
           title: 'Top-P (核采样)',
-          hint: '只从累积概率达到 P 的候选词里采样。1.00 表示不截断。默认 1.00。',
+          hint: '只在累积概率 P 内采样',
           key: 'topP',
           defaultValue: _kTopP,
           min: 0.0,
@@ -283,7 +283,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.topK',
           title: 'Top-K',
-          hint: '只从概率最高的前 K 个候选词里采样。默认 0。',
+          hint: '取概率最高的前 K 个词',
           key: 'topK',
           defaultValue: _kTopK,
           min: 0.0,
@@ -296,7 +296,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.minP',
           title: 'Min-P',
-          hint: '过滤概率低于「最高概率 × Min-P」的候选词。默认 0.00。',
+          hint: '过滤低于阈值的候选词',
           key: 'minP',
           defaultValue: _kMinP,
           min: 0.0,
@@ -308,7 +308,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.repetitionPenalty',
           title: '重复惩罚 (Repetition Penalty)',
-          hint: '直接降低已出现词的生成概率。1.00 为无惩罚，常用 1.05~1.20。',
+          hint: '降低已出现词的权重',
           key: 'repetitionPenalty',
           defaultValue: _kRepetitionPenalty,
           min: 1.0,
