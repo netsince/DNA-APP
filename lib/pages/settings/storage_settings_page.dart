@@ -166,7 +166,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('存储空间'),
+        title: const FitText('占用空间'),
         actions: <Widget>[
           if (_scanning)
             const Padding(
