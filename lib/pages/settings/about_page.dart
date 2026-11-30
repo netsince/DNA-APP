@@ -209,7 +209,7 @@ class _AboutPageState extends State<AboutPage> {
                       title: const FitText('检查更新'),
                       subtitle: FitText(_checking
                           ? '正在检查…'
-                          : '当前 v${_version.isEmpty ? "未知" : _version}'),
+                          : (_version.isEmpty ? '版本未读取' : '当前 v$_version')),
                       trailing: _checking
                           ? const SizedBox(
                               width: 18,
