@@ -67,8 +67,8 @@ final FieldsEntry conversationAdvancedEntry = FieldsEntry(
   id: 'conversationAdvanced',
   groupId: SettingsGroupId.dataSecurity,
   icon: Icons.cleaning_services_outlined,
-  title: '消息与高级',
-  subtitle: '删除单条消息、剧情分叉、文本清洗',
+  title: '消息处理',
+  subtitle: '删除、另起剧情、清洗',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'conversationAdvanced.messageActions',

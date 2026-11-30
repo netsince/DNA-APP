@@ -63,18 +63,18 @@ void main() {
     final AppController c = await boot();
     await pumpPage(tester, c);
 
-    // 第一组（明暗与配色）——默认展开
-    expect(find.text('明暗与配色'), findsWidgets);
+    // 第一组（主题）——默认展开
+    expect(find.text('主题'), findsWidgets);
     expect(find.text('明暗外观').hitTestable(), findsWidgets,
         reason: '第一组必须展开，否则一进页面什么都看不到');
 
-    // 「界面元素」组项数 >= 3 ——默认收起
-    expect(find.text('界面元素'), findsWidgets);
+    // 「聊天界面」组项数 >= 3 ——默认收起
+    expect(find.text('聊天界面'), findsWidgets);
     expect(find.text('聊天输入栏样式').hitTestable(), findsNothing,
         reason: '项多的组默认收起，标题仍在、内容不在');
 
     // 点标题展开
-    await tester.tap(find.text('界面元素').first);
+    await tester.tap(find.text('聊天界面').first);
     await tester.pumpAndSettle();
     expect(find.text('聊天输入栏样式').hitTestable(), findsWidgets);
   });

@@ -142,7 +142,7 @@ final FieldsEntry conversationSendEntry = FieldsEntry(
   groupId: SettingsGroupId.dialogue,
   icon: Icons.send_outlined,
   title: '回复与发送',
-  subtitle: '回车键行为、灵感生成与快速回复',
+  subtitle: '回车键、灵感、快捷回复',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'conversationSend.keyboard',

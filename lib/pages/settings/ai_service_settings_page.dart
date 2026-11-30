@@ -265,11 +265,11 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
               return <PopupMenuEntry<String>>[
                 const PopupMenuItem<String>(
                   value: 'sampler',
-                  child: FitText('采样参数微调'),
+                  child: FitText('采样参数'),
                 ),
                 const PopupMenuItem<String>(
                   value: 'manage',
-                  child: FitText('模型与服务商管理'),
+                  child: FitText('模型与服务商'),
                 ),
                 PopupMenuItem<String>(
                   value: 'mode',

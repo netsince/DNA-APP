@@ -35,7 +35,7 @@ final FieldsEntry securityEntry = FieldsEntry(
   groupId: SettingsGroupId.dataSecurity,
   icon: Icons.lock_outline,
   title: '安全与隐私',
-  subtitle: '应用锁、删除前的二次确认',
+  subtitle: '应用锁、删除确认',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'security.biometric',

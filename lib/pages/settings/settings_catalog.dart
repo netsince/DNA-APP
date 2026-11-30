@@ -34,6 +34,12 @@ class SettingsEntry {
   /// 平台能力不满足时入口仍然显示（置灰），但不参与搜索。
   bool get enabled => settingsGateOpen(spec.gate);
 
+  /// 行尾当前值：声明里给了 `statusOf` 才算，能读出来的值直接显示。
+  ///
+  /// 为什么要经过目录层：主页只拿得到 [SettingsEntry]，不该再自己摸
+  /// controller.settings —— 那样每个页面都会长出第二份「值从哪来」的知识。
+  String? get status => spec.statusOf?.call(_controller.settings);
+
   /// 该入口对应的页面。
   Widget page() => buildSettingsEntryPage(spec, _controller);
 }

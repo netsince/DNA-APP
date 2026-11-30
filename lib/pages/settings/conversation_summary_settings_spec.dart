@@ -43,10 +43,10 @@ Widget _loreScopeHint() => const SettingHint(
 /// 剧情摘要与上下文页的完整声明。
 final FieldsEntry conversationSummaryEntry = FieldsEntry(
   id: 'conversationSummary',
-  groupId: SettingsGroupId.memory,
+  groupId: SettingsGroupId.dialogue,
   icon: Icons.history_edu_outlined,
-  title: '剧情摘要与上下文',
-  subtitle: 'AI 记得多久、世界书怎么生效',
+  title: '记忆与摘要',
+  subtitle: '摘要周期、字数、世界书',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'conversationSummary.trigger',

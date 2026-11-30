@@ -50,14 +50,19 @@ class AiServiceSimpleView extends StatelessWidget {
   }
 
   /// 未选定模型时的告警条。
+  ///
+  /// 只陈述状态与下一步，不在文案里点名「刷新模型列表 / 自定义模型」——
+  /// 那两个按钮就在同一屏下方，重复念一遍会让首屏看起来在催人。
   Widget _missingModelBanner(ColorScheme cs, TextTheme ts) {
     return Container(
       margin: EdgeInsets.only(bottom: AppSpacing.lg),
-      padding: AppInsets.card,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
         color: cs.errorContainer.withValues(alpha: AppAlpha.a40),
         borderRadius: AppRadius.smAll,
-        border: Border.all(color: cs.error.withValues(alpha: AppAlpha.half)),
       ),
       child: Row(
         children: <Widget>[
@@ -65,18 +70,9 @@ class AiServiceSimpleView extends StatelessWidget {
               color: cs.error, size: AppSize.iconCard),
           AppSpacing.wSm,
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                FitText('未选定模型',
-                    style: ts.labelLarge
-                        ?.copyWith(color: cs.error, fontWeight: AppWeight.medium)),
-                const SizedBox(height: 2),
-                FitText(
-                  '当前服务商下尚未选定模型，聊天将无法发起请求。请在下方点击【刷新模型列表】或【自定义模型】进行指定。',
-                  style: ts.bodySmall?.copyWith(color: cs.onErrorContainer),
-                ),
-              ],
+            child: FitText(
+              '未选定模型，选一个即可开始聊天',
+              style: ts.bodySmall?.copyWith(color: cs.onErrorContainer),
             ),
           ),
         ],
@@ -126,23 +122,27 @@ class AiServiceSimpleView extends StatelessWidget {
     return SettingSection(
       icon: Icons.memory_outlined,
       title: '当前生效模型',
-      trailing: contract.isModelMissing
-          ? null
-          : Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm, vertical: 2),
-              decoration: BoxDecoration(
-                color: cs.primaryContainer,
-                borderRadius: AppRadius.xsAll,
-              ),
-              child: FitText(
-                contract.selectedModel!,
-                style: ts.labelSmall?.copyWith(
-                  color: cs.onPrimaryContainer,
-                  fontWeight: AppWeight.medium,
-                ),
-              ),
-            ),
+      // 未选定时不要把徽标整块拿掉：标题说「当前生效模型」，右侧就得有一个
+      // 当前值；用「未选定」+ 警示底色，与顶部告警条同一状态。
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm, vertical: 2),
+        decoration: BoxDecoration(
+          color: contract.isModelMissing
+              ? cs.errorContainer
+              : cs.primaryContainer,
+          borderRadius: AppRadius.xsAll,
+        ),
+        child: FitText(
+          contract.isModelMissing ? '未选定' : contract.selectedModel!,
+          style: ts.labelSmall?.copyWith(
+            color: contract.isModelMissing
+                ? cs.onErrorContainer
+                : cs.onPrimaryContainer,
+            fontWeight: AppWeight.medium,
+          ),
+        ),
+      ),
       children: <Widget>[
         AppSpacing.hMd,
         ModelPicker(
@@ -158,6 +158,8 @@ class AiServiceSimpleView extends StatelessWidget {
             contract.onSaveModel();
           },
           onCustom: contract.onAddCustomModel,
+          // 指路只出现一次：顶部告警条已经说过下一步，这里只陈述状态。
+          emptyDescription: '还没有拉取到模型',
         ),
       ],
     );
@@ -168,14 +170,15 @@ class AiServiceSimpleView extends StatelessWidget {
     final s = contract.controller.settings;
     return SettingSection(
       icon: Icons.psychology_outlined,
-      title: 'DeepSeek 深度思考模式',
+      // 段名描述功能，不描述厂商：换服务商时这段会消失，名字越中性越不容易误会。
+      title: '深度思考',
       children: <Widget>[
         AppSpacing.hSm,
         SwitchListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          title: const FitText('启用思考模式（Reasoning）'),
-          subtitle: const FitText('开启后模型会在作答前展开深度思考过程'),
+          title: const FitText('深度思考'),
+          subtitle: const FitText('作答前先展开思考过程'),
           value: s.deepseekThinkingEnabled,
           onChanged: (bool v) async {
             await contract.controller

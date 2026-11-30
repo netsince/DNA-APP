@@ -24,6 +24,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:dna/pages/settings/server_settings_body.dart';
 import 'package:dna/pages/settings/sponsor_body.dart';
+import '../../../models/app_settings.dart';
 import '../../../state/app_controller.dart';
 import 'settings_spec.dart';
 
@@ -45,31 +46,25 @@ import '../update_settings_spec.dart';
 
 /// 全部设置分组，**列表顺序即界面顺序**。
 ///
-/// 本地化时只改 [SettingsGroupSpec.title]，id、顺序、图标都不动。
+/// 2026-11 评审：分组数从 8 收到 5。四条原则——
+/// 1. 组名只做分类，不复述组内条目名（旧版「AI 接入 → AI 服务与模型」同义反复）；
+/// 2. 单入口不单独成组（原「记忆与上下文」「界面与显示」「关于」各自只有 1 项）；
+/// 3. 归类按「用户会怎么找」，不是按页面文件怎么分（记忆并入聊天、语音并入显示与声音）；
+/// 4. 低频的社区与关于合成一组，放在最后。
 const List<SettingsGroupSpec> settingsGroups = <SettingsGroupSpec>[
   SettingsGroupSpec(
     id: SettingsGroupId.ai,
-    title: 'AI 接入',
+    title: 'AI 与模型',
     icon: Icons.memory,
   ),
   SettingsGroupSpec(
     id: SettingsGroupId.dialogue,
-    title: '对话风格',
+    title: '聊天',
     icon: Icons.chat_bubble_outline,
   ),
   SettingsGroupSpec(
-    id: SettingsGroupId.memory,
-    title: '记忆与上下文',
-    icon: Icons.psychology_outlined,
-  ),
-  SettingsGroupSpec(
-    id: SettingsGroupId.voice,
-    title: '角色语音',
-    icon: Icons.record_voice_over_outlined,
-  ),
-  SettingsGroupSpec(
     id: SettingsGroupId.appearance,
-    title: '界面与显示',
+    title: '显示与声音',
     icon: Icons.palette_outlined,
   ),
   SettingsGroupSpec(
@@ -79,13 +74,8 @@ const List<SettingsGroupSpec> settingsGroups = <SettingsGroupSpec>[
   ),
   SettingsGroupSpec(
     id: SettingsGroupId.community,
-    title: '社区（DNAISLAND）',
+    title: '社区与关于',
     icon: Icons.explore_outlined,
-  ),
-  SettingsGroupSpec(
-    id: SettingsGroupId.about,
-    title: '关于',
-    icon: Icons.info_outline,
   ),
 ];
 
@@ -93,22 +83,46 @@ const List<SettingsGroupSpec> settingsGroups = <SettingsGroupSpec>[
 SettingsGroupSpec settingsGroupById(SettingsGroupId id) =>
     settingsGroups.firstWhere((SettingsGroupSpec g) => g.id == id);
 
+/// 服务商的短标签（主页行尾当前值用；完整版在 AI 服务页自己渲染）。
+String _providerShort(AppSettings s) {
+  switch (s.provider) {
+    case 'openai':
+      return 'OpenAI 兼容';
+    case 'anthropic':
+      return 'Anthropic';
+    case 'zhipu':
+      return '智谱 GLM';
+    case 'deepseek':
+      return 'DeepSeek';
+    default:
+      return s.provider;
+  }
+}
+
 /// 全部设置入口。
+///
+/// 行尾当前值（`statusOf`）只写在**能从 AppSettings 直接读出来**的入口上；
+/// 需要扫描磁盘或读安装包信息的（占用空间、版本与开源）留空，不编数据。
 final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
   CustomEntry(
     id: 'aiService',
     groupId: SettingsGroupId.ai,
     icon: Icons.smart_toy_outlined,
-    title: 'AI 服务与模型',
-    subtitle: '用哪个 AI、接口地址与密钥',
+    title: 'AI 服务',
+    subtitle: '服务商、密钥、模型',
+    statusOf: (AppSettings s) {
+      final String model = s.selectedModel;
+      if (model.isEmpty || model == 'none') return '未配置';
+      return '${_providerShort(s)} · $model';
+    },
     builder: (AppController c) => AiServiceSettingsPage(controller: c),
   ),
   CustomEntry(
     id: 'promptStrategy',
     groupId: SettingsGroupId.dialogue,
     icon: Icons.tune,
-    title: '提示词策略',
-    subtitle: 'AI 扮演的性格、语气与回复长度',
+    title: '说话风格',
+    subtitle: '性格、语气、长度',
     builder: (AppController c) => PromptStrategyPage(controller: c),
   ),
   conversationSendEntry,
@@ -120,16 +134,17 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     id: 'dataBackup',
     groupId: SettingsGroupId.dataSecurity,
     icon: Icons.storage_outlined,
-    title: '备份与还原',
-    subtitle: '定期备份、换设备时迁移',
+    title: '备份与恢复',
+    subtitle: '自动备份、导入导出',
+    statusOf: (AppSettings s) => s.autoBackup ? '自动备份已开' : '自动备份已关',
     builder: (AppController c) => DataSettingsPage(controller: c),
   ),
   CustomEntry(
     id: 'storageUsage',
     groupId: SettingsGroupId.dataSecurity,
     icon: Icons.pie_chart_outline,
-    title: '存储空间',
-    subtitle: '占了多少、都花在哪儿',
+    title: '占用空间',
+    subtitle: '分类占用、清理附件',
     builder: (AppController c) => StorageSettingsPage(controller: c),
   ),
   securityEntry,
@@ -138,8 +153,8 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     id: 'communityServer',
     groupId: SettingsGroupId.community,
     icon: Icons.dns_outlined,
-    title: '社区服务器',
-    subtitle: '社区后端地址，可用官方或自建',
+    title: '社区地址',
+    subtitle: '官方或自建服务器',
     visibleWhen: (SettingsRuntime r) => r.settings.enableCommunity,
     builder: (AppController c) => Scaffold(
       appBar: AppBar(title: const Text('社区服务器')),
@@ -151,7 +166,7 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     groupId: SettingsGroupId.community,
     icon: Icons.volunteer_activism_outlined,
     title: '赞助社区',
-    subtitle: '支持 DNAISLAND 持续运转',
+    subtitle: '支持社区运转',
     visibleWhen: (SettingsRuntime r) => r.settings.enableCommunity,
     builder: (AppController c) => Scaffold(
       appBar: AppBar(title: const Text('赞助社区')),
@@ -160,15 +175,15 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
   ),
   CustomEntry(
     id: 'about',
-    groupId: SettingsGroupId.about,
+    groupId: SettingsGroupId.community,
     icon: Icons.info_outline,
     title: '版本与开源',
-    subtitle: '版本信息、项目成员与开源许可',
+    subtitle: '版本号、成员、许可',
     builder: (AppController c) => AboutPage(controller: c),
   ),
   CustomEntry(
     id: 'developer',
-    groupId: SettingsGroupId.about,
+    groupId: SettingsGroupId.community,
     icon: Icons.terminal_outlined,
     title: '开发者选项',
     subtitle: '命令控制台与调试工具',

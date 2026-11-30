@@ -66,10 +66,10 @@ Future<SettingsRuntime> _resolveTtsRuntime(
 /// 语音合成页的完整声明。
 final FieldsEntry ttsEntry = FieldsEntry(
   id: 'tts',
-  groupId: SettingsGroupId.voice,
+  groupId: SettingsGroupId.appearance,
   icon: Icons.volume_up_outlined,
-  title: '语音合成',
-  subtitle: '让角色开口说话',
+  title: '语音朗读',
+  subtitle: '开关、音色、离线模型',
   gate: SettingsGate.tts,
   resolveRuntime: _resolveTtsRuntime,
   sections: <SettingSectionSpec>[
@@ -139,10 +139,10 @@ final FieldsEntry ttsEntry = FieldsEntry(
 /// 挤在同一页只会让两边都找不到。
 final FieldsEntry bgmEntry = FieldsEntry(
   id: 'bgm',
-  groupId: SettingsGroupId.voice,
+  groupId: SettingsGroupId.appearance,
   icon: Icons.music_note_outlined,
   title: '背景音乐',
-  subtitle: '角色专属配乐与音量',
+  subtitle: '配乐、音量',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'tts.bgm',

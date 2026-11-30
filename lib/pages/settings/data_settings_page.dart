@@ -255,7 +255,7 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const FitText('备份与还原')),
+      appBar: AppBar(title: const FitText('备份与恢复')),
       body: AppContentFrame(
         maxWidth: AppSize.pageMaxWidth,
         child: ListView(
@@ -265,11 +265,12 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
             SettingSection(
               icon: Icons.backup_outlined,
               title: '自动备份',
-              description: '每天自动存一份，保留最近 5 天。',
               children: <Widget>[
                 SettingSwitch(
-                  title: '开启每日自动备份',
-                  subtitle: kIsWeb ? '当前平台不支持' : '后台静默执行，不打扰你。',
+                  title: '每日自动备份',
+                  subtitle: kIsWeb
+                      ? '当前平台不支持'
+                      : '后台每天存一份，保留最近 5 天',
                   value: _autoBackup,
                   enabled: !kIsWeb,
                   onChanged: (bool v) {
@@ -283,37 +284,39 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
             // ===== 2. 全量备份 =====
             SettingSection(
               icon: Icons.archive_outlined,
-              title: '全量备份',
-              description: '打包成一个文件，换设备时用它迁移。',
+              title: '全部数据',
               children: <Widget>[
-                Wrap(
-                  spacing: AppSpacing.md,
-                  runSpacing: AppSpacing.md,
-                  children: <Widget>[
-                    FilledButton.tonalIcon(
-                      onPressed: _exporting || _importing ? null : _exportAll,
-                      icon: _exporting
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.download_outlined),
-                      label: FitText(_exporting ? '导出中…' : '导出全部数据'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _exporting || _importing ? null : _importAll,
-                      icon: _importing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.upload_file_outlined),
-                      label: FitText(_importing ? '导入中…' : '从备份恢复'),
-                    ),
-                  ],
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _exporting || _importing ? null : _exportAll,
+                    icon: _exporting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.download_outlined),
+                    label: FitText(_exporting ? '导出中…' : '导出全部数据'),
+                  ),
                 ),
+                AppSpacing.hSm,
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _exporting || _importing ? null : _importAll,
+                    icon: _importing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.upload_file_outlined),
+                    label: FitText(_importing ? '导入中…' : '从备份恢复'),
+                  ),
+                ),
+                AppSpacing.hXs,
+                const SettingHint('恢复时会先问：全部替换，还是仅追加'),
               ],
             ),
 
@@ -321,13 +324,12 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
             SettingSection(
               icon: Icons.forum_outlined,
               title: '单场对话',
-              description: '只导出某一场对话，方便单独分享。',
               children: <Widget>[
                 Wrap(
                   spacing: AppSpacing.md,
                   runSpacing: AppSpacing.md,
                   children: <Widget>[
-                    FilledButton.tonalIcon(
+                    OutlinedButton.icon(
                       onPressed:
                           _exportingConv || _importingConv ? null : _exportConv,
                       icon: _exportingConv
@@ -353,6 +355,8 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
                     ),
                   ],
                 ),
+                AppSpacing.hXs,
+                const SettingHint('只处理选中的那一场，不动其它数据'),
               ],
             ),
           ],

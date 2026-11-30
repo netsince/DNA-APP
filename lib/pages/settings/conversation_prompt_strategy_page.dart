@@ -6,11 +6,23 @@ import '../../models/prompt_strategy.dart';
 import '../../state/app_controller.dart';
 import 'prompt_strategy_advanced_page.dart';
 import 'package:dna/widgets/app_content_frame.dart';
+import 'package:dna/widgets/app_surface.dart';
 import 'package:dna/widgets/fit_text.dart';
 
-/// 对话与策略 → 提示词策略。
+/// 对话与策略 → 说话风格（原「提示词策略」）。
 ///
-/// 控制回复的推进方式、沉浸程度与字数范围。
+/// 控制回复的推进方式、沉浸程度、字数范围、内容尺度与用词限制。
+///
+/// ## 信息设计（2026-11 评审）
+///
+/// * 段名与选项说人话：「剧情推进策略」→「推进」，「强制推进」→「主动推进」；
+/// * 每段原来垫一整块灰底说明方块（3–4 行），改成一行 hint —— 页面从 1.9 屏
+///   收到 0.9 屏左右；
+/// * 内容尺度四组滑杆默认收起成一行（收起态显示当前档位），点开才编辑；
+/// * 字数四档文案与 `chat_system_prompt.dart` 实际下发的规则对齐
+///   （strict = 80–120 字，unlimited = 不限长度，原标签写的 50–150 / 250–500
+///   与实际不符）；
+/// * 顶部给一行「当前」组合，进页不用逐段找。
 class PromptStrategyPage extends StatefulWidget {
   const PromptStrategyPage({super.key, required this.controller});
   final AppController controller;
@@ -24,6 +36,10 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
   late final TextEditingController _customMinCtrl;
   late final TextEditingController _customMaxCtrl;
   late final TextEditingController _bannedCtrl;
+
+  /// 内容尺度 / 用词限制两段的展开状态。
+  bool _scaleOpen = false;
+  bool _bannedOpen = false;
 
   @override
   void initState() {
@@ -70,6 +86,340 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
     await _saveStrategy();
   }
 
+  String get _advanceLabel =>
+      _strategy.advance == AdvanceStrategy.forced ? '主动推进' : '顺应当下';
+
+  String get _immersionLabel =>
+      _strategy.immersion == ImmersionStrategy.restrained ? '克制' : '细腻';
+
+  String get _lengthShort {
+    switch (_strategy.length) {
+      case LengthStrategy.strict:
+        return '短';
+      case LengthStrategy.medium:
+        return '中';
+      case LengthStrategy.unlimited:
+        return '长';
+      case LengthStrategy.custom:
+        return '自定义';
+    }
+  }
+
+  /// 内容尺度里被调过的那几项（默认「不限」不列）。
+  String get _scaleSummary {
+    final List<String> parts = <String>[];
+    void add(String name, IntensityLevel v) {
+      if (v != IntensityLevel.unrestricted) parts.add('$name ${v.label}');
+    }
+
+    add('冲突', _strategy.conflictIntensity);
+    add('暴力', _strategy.violenceIntensity);
+    add('恐怖', _strategy.horrorIntensity);
+    add('亲密', _strategy.intimacyIntensity);
+    return parts.isEmpty ? '全部不限' : parts.join('、');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme cs = theme.colorScheme;
+    final TextTheme ts = theme.textTheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const FitText('说话风格')),
+      body: AppContentFrame(
+        maxWidth: AppSize.pageMaxWidth,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.lg,
+          ),
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(
+                left: AppSpacing.xs,
+                bottom: AppSpacing.md,
+              ),
+              child: Text(
+                '当前：$_advanceLabel · $_immersionLabel · $_lengthShort',
+                style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+
+            // ===== 1. 推进 =====
+            _SectionTitle('推进', Icons.trending_up, cs: cs, ts: ts),
+            AppSurfaceList(children: <Widget>[
+              _ChoiceBlock(
+                cs: cs,
+                ts: ts,
+                options: const <String>['主动推进', '顺应当下'],
+                selected: _strategy.advance == AdvanceStrategy.forced ? 0 : 1,
+                onSelect: (int i) {
+                  setState(() {
+                    _strategy = _strategy.copyWith(
+                      advance: i == 0
+                          ? AdvanceStrategy.forced
+                          : AdvanceStrategy.free,
+                    );
+                  });
+                  _saveStrategy();
+                },
+                hint: '主动推进时，每轮都会抛出新事件',
+              ),
+            ]),
+            AppSpacing.hLg,
+
+            // ===== 2. 描写 =====
+            _SectionTitle('描写', Icons.theater_comedy_outlined, cs: cs, ts: ts),
+            AppSurfaceList(children: <Widget>[
+              _ChoiceBlock(
+                cs: cs,
+                ts: ts,
+                options: const <String>['克制', '细腻'],
+                selected:
+                    _strategy.immersion == ImmersionStrategy.restrained ? 0 : 1,
+                onSelect: (int i) {
+                  setState(() {
+                    _strategy = _strategy.copyWith(
+                      immersion: i == 0
+                          ? ImmersionStrategy.restrained
+                          : ImmersionStrategy.strong,
+                    );
+                  });
+                  _saveStrategy();
+                },
+                hint: '细腻会加动作、心理与场景描写',
+              ),
+            ]),
+            AppSpacing.hLg,
+
+            // ===== 3. 字数 =====
+            _SectionTitle('字数', Icons.text_fields_outlined, cs: cs, ts: ts),
+            AppSurfaceList(children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: <Widget>[
+                        _lengthChip('短 80–120', LengthStrategy.strict),
+                        _lengthChip('中 150–250', LengthStrategy.medium),
+                        _lengthChip('长（不限）', LengthStrategy.unlimited),
+                        _lengthChip('自定义', LengthStrategy.custom),
+                      ],
+                    ),
+                    AppSpacing.hSm,
+                    Text(
+                      '按中文字数计，超出会被要求压缩',
+                      style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    if (_strategy.length == LengthStrategy.custom) ...<Widget>[
+                      AppSpacing.hMd,
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: _customMinCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '最少字数',
+                                isDense: true,
+                              ),
+                              onSubmitted: (_) => _saveCustomRange(),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                            ),
+                            child: Text('至'),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _customMaxCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '最多字数',
+                                isDense: true,
+                              ),
+                              onSubmitted: (_) => _saveCustomRange(),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _saveCustomRange,
+                            child: const Text('应用'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ]),
+            AppSpacing.hLg,
+
+            // ===== 4. 内容尺度 =====
+            // 是**用户的接受度**，跨角色生效，所以放在全局设置而不是角色卡。
+            _SectionTitle('内容尺度', Icons.shield_outlined, cs: cs, ts: ts),
+            AppSurfaceList(children: <Widget>[
+              _ExpandableTile(
+                cs: cs,
+                ts: ts,
+                title: '冲突、暴力、恐怖、亲密',
+                value: _scaleSummary,
+                expanded: _scaleOpen,
+                onTap: () => setState(() => _scaleOpen = !_scaleOpen),
+                child: Column(
+                  children: <Widget>[
+                    _intensityRow('冲突与对抗', '角色之间的争执、对抗与张力强度。',
+                        _strategy.conflictIntensity, (IntensityLevel v) {
+                      setState(() =>
+                          _strategy = _strategy.copyWith(conflictIntensity: v));
+                      _saveStrategy();
+                    }),
+                    _intensityRow('暴力描写', '打斗、受伤等场面的写实程度。',
+                        _strategy.violenceIntensity, (IntensityLevel v) {
+                      setState(() =>
+                          _strategy = _strategy.copyWith(violenceIntensity: v));
+                      _saveStrategy();
+                    }),
+                    _intensityRow('恐怖与惊悚', '压抑感、惊悚氛围与不适感的浓度。',
+                        _strategy.horrorIntensity, (IntensityLevel v) {
+                      setState(() =>
+                          _strategy = _strategy.copyWith(horrorIntensity: v));
+                      _saveStrategy();
+                    }),
+                    _intensityRow('亲密描写', '亲密互动的展开程度。',
+                        _strategy.intimacyIntensity, (IntensityLevel v) {
+                      setState(() =>
+                          _strategy = _strategy.copyWith(intimacyIntensity: v));
+                      _saveStrategy();
+                    }),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        0,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                      ),
+                      child: Text(
+                        '超出上限时用留白带过，不做过滤',
+                        style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+            AppSpacing.hLg,
+
+            // ===== 5. 用词限制 =====
+            _SectionTitle('用词限制', Icons.block_outlined, cs: cs, ts: ts),
+            AppSurfaceList(children: <Widget>[
+              _ExpandableTile(
+                cs: cs,
+                ts: ts,
+                title: '禁用词',
+                value: _strategy.bannedWords.isEmpty
+                    ? '未设置'
+                    : '${_strategy.bannedWords.length} 个词',
+                expanded: _bannedOpen,
+                onTap: () => setState(() => _bannedOpen = !_bannedOpen),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      TextField(
+                        controller: _bannedCtrl,
+                        minLines: 1,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: '禁止输出词语',
+                          hintText: '如：该死，随便，无所谓',
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _saveBannedWords(),
+                      ),
+                      AppSpacing.hSm,
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              '用逗号、顿号或空格分隔',
+                              style: ts.bodySmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _saveBannedWords,
+                            child: const Text('应用'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ]),
+            AppSpacing.hLg,
+
+            // ===== 6. 高级 =====
+            AppSurfaceList(children: <Widget>[
+              ListTile(
+                contentPadding: AppInsets.tile,
+                leading:
+                    Icon(Icons.tune, color: cs.primary, size: AppSize.iconCard),
+                title: FitText(
+                  '高级',
+                  style: ts.bodyLarge?.copyWith(fontWeight: AppWeight.medium),
+                ),
+                subtitle: FitText(
+                  '预设、叙事结构、节奏、冲突来源',
+                  style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        PromptStrategyAdvancedPage(controller: widget.controller),
+                  ),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _lengthChip(String label, LengthStrategy value) {
+    return ChoiceChip(
+      label: FitText(label),
+      selected: _strategy.length == value,
+      onSelected: (bool on) {
+        if (!on) return;
+        setState(() => _strategy = _strategy.copyWith(length: value));
+        _saveStrategy();
+      },
+    );
+  }
+
   /// 内容尺度的一行：名称 + 滑杆 + 当前档位。
   Widget _intensityRow(
     String label,
@@ -80,478 +430,190 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
     final ThemeData theme = Theme.of(context);
     final ColorScheme cs = theme.colorScheme;
     final TextTheme ts = theme.textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: FitText(
-                label,
-                style: ts.bodyMedium?.copyWith(fontWeight: AppWeight.medium),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        AppSpacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: FitText(
+                  label,
+                  style: ts.bodyMedium?.copyWith(fontWeight: AppWeight.medium),
+                ),
               ),
-            ),
-            FitText(
-              value.label,
-              style: ts.bodySmall?.copyWith(color: cs.primary),
-            ),
-          ],
-        ),
-        Slider(
-          value: value.value.toDouble(),
-          min: 0,
-          max: 5,
-          divisions: 5,
-          label: value.label,
-          onChanged: (double v) => onChanged(
-            IntensityLevel.fromValue(v.round()),
+              FitText(
+                value.label,
+                style: ts.bodySmall?.copyWith(color: cs.primary),
+              ),
+            ],
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: FitText(
-            hint,
-            style: ts.bodySmall?.copyWith(color: cs.outline),
+          Slider(
+            value: value.value.toDouble(),
+            min: 0,
+            max: 5,
+            divisions: 5,
+            label: value.label,
+            onChanged: (double v) => onChanged(
+              IntensityLevel.fromValue(v.round()),
+            ),
           ),
-        ),
-      ],
+          Padding(
+            padding: const EdgeInsets.only(left: AppSpacing.xs, bottom: 8),
+            child: FitText(
+              hint,
+              style: ts.bodySmall?.copyWith(color: cs.outline),
+            ),
+          ),
+        ],
+      ),
     );
   }
+}
+
+/// 分组小标题：图标 + 分类词。
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title, this.icon, {required this.cs, required this.ts});
+
+  final String title;
+  final IconData icon;
+  final ColorScheme cs;
+  final TextTheme ts;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme cs = theme.colorScheme;
-    final TextTheme ts = theme.textTheme;
-
-    return Scaffold(
-      appBar: AppBar(title: const FitText('提示词策略')),
-      body: AppContentFrame(
-        maxWidth: AppSize.pageMaxWidth,
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          children: <Widget>[
-            // ===== 1. 剧情推进策略 =====
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.trending_up, color: cs.primary, size: 20),
-                        const SizedBox(width: 8),
-                        FitText(
-                          '剧情推进策略',
-                          style: ts.titleMedium?.copyWith(fontWeight: AppWeight.medium),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FitText(
-                      '控制 AI 在回复中是主动抛出新事件，还是以顺应倾听为主。',
-                      style: ts.bodySmall?.copyWith(color: cs.outline),
-                    ),
-                    const SizedBox(height: 12),
-                    SegmentedButton<AdvanceStrategy>(
-                      segments: const <ButtonSegment<AdvanceStrategy>>[
-                        ButtonSegment<AdvanceStrategy>(
-                          value: AdvanceStrategy.forced,
-                          label: FitText('强制推进'),
-                        ),
-                        ButtonSegment<AdvanceStrategy>(
-                          value: AdvanceStrategy.free,
-                          label: FitText('自由发展'),
-                        ),
-                      ],
-                      selected: <AdvanceStrategy>{_strategy.advance},
-                      onSelectionChanged: (Set<AdvanceStrategy> val) {
-                        setState(() => _strategy = _strategy.copyWith(advance: val.first));
-                        _saveStrategy();
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest.withValues(alpha: AppAlpha.a40),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: FitText(
-                        _strategy.advance == AdvanceStrategy.forced
-                            ? '强制推进：AI 会在每轮回复中积极引发新事件、抛出行动建议，主动推动剧情走向。'
-                            : '自由发展：AI 更多顺应当前话题倾听与回应，不急于展开新冲突，适合轻松闲聊。',
-                        style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ===== 2. 沉浸描写策略 =====
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.theater_comedy_outlined, color: cs.primary, size: 20),
-                        const SizedBox(width: 8),
-                        FitText(
-                          '沉浸描写策略',
-                          style: ts.titleMedium?.copyWith(fontWeight: AppWeight.medium),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FitText(
-                      '控制动作、心理活动与环境氛围描写的详略程度。',
-                      style: ts.bodySmall?.copyWith(color: cs.outline),
-                    ),
-                    const SizedBox(height: 12),
-                    SegmentedButton<ImmersionStrategy>(
-                      segments: const <ButtonSegment<ImmersionStrategy>>[
-                        ButtonSegment<ImmersionStrategy>(
-                          value: ImmersionStrategy.restrained,
-                          label: FitText('克制描写'),
-                        ),
-                        ButtonSegment<ImmersionStrategy>(
-                          value: ImmersionStrategy.strong,
-                          label: FitText('更强沉浸'),
-                        ),
-                      ],
-                      selected: <ImmersionStrategy>{_strategy.immersion},
-                      onSelectionChanged: (Set<ImmersionStrategy> val) {
-                        setState(() => _strategy = _strategy.copyWith(immersion: val.first));
-                        _saveStrategy();
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest.withValues(alpha: AppAlpha.a40),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: FitText(
-                        _strategy.immersion == ImmersionStrategy.restrained
-                            ? '克制描写：以简明对话为主，减少大段动作描写与心理独白。'
-                            : '更强沉浸：增加细腻的动作、心理活动与场景细节描写，代入感更强。',
-                        style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ===== 3. 字数控制 =====
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.text_fields_outlined, color: cs.primary, size: 20),
-                        const SizedBox(width: 8),
-                        FitText(
-                          '回复字数控制',
-                          style: ts.titleMedium?.copyWith(fontWeight: AppWeight.medium),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FitText(
-                      '要求 AI 每次回复的中文文本长度区间。',
-                      style: ts.bodySmall?.copyWith(color: cs.outline),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        ChoiceChip(
-                          label: const FitText('简短 (50-150字)'),
-                          selected: _strategy.length == LengthStrategy.strict,
-                          onSelected: (bool s) {
-                            if (s) {
-                              setState(() => _strategy = _strategy.copyWith(length: LengthStrategy.strict));
-                              _saveStrategy();
-                            }
-                          },
-                        ),
-                        ChoiceChip(
-                          label: const FitText('适中 (150-250字)'),
-                          selected: _strategy.length == LengthStrategy.medium,
-                          onSelected: (bool s) {
-                            if (s) {
-                              setState(() => _strategy = _strategy.copyWith(length: LengthStrategy.medium));
-                              _saveStrategy();
-                            }
-                          },
-                        ),
-                        ChoiceChip(
-                          label: const FitText('详尽 (250-500字)'),
-                          selected: _strategy.length == LengthStrategy.unlimited,
-                          onSelected: (bool s) {
-                            if (s) {
-                              setState(() => _strategy = _strategy.copyWith(length: LengthStrategy.unlimited));
-                              _saveStrategy();
-                            }
-                          },
-                        ),
-                        ChoiceChip(
-                          label: const FitText('自定义范围'),
-                          selected: _strategy.length == LengthStrategy.custom,
-                          onSelected: (bool s) {
-                            if (s) {
-                              setState(() => _strategy = _strategy.copyWith(length: LengthStrategy.custom));
-                              _saveStrategy();
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                    if (_strategy.length == LengthStrategy.custom) ...<Widget>[
-                      const SizedBox(height: 16),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: TextField(
-                              controller: _customMinCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: '最少字数',
-                                hintText: '如 50',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              onSubmitted: (_) => _saveCustomRange(),
-                            ),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 8),
-                            child: FitText('至'),
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: _customMaxCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: '最多字数',
-                                hintText: '如 300',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              onSubmitted: (_) => _saveCustomRange(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      FilledButton.tonal(
-                        onPressed: _saveCustomRange,
-                        child: const FitText('应用自定义字数'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ===== 4. 内容尺度 =====
-            // 这是**用户的接受度**，跨角色生效，所以放在全局设置而不是角色卡。
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.shield_outlined, color: cs.primary, size: 20),
-                        const SizedBox(width: 8),
-                        FitText(
-                          '内容尺度',
-                          style: ts.titleMedium?.copyWith(
-                            fontWeight: AppWeight.medium,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FitText(
-                      '你能接受的上限。超出时 AI 会用留白或暗示带过，而不是硬写。默认不限。',
-                      style: ts.bodySmall?.copyWith(color: cs.outline),
-                    ),
-                    const SizedBox(height: 8),
-                    _intensityRow(
-                      '冲突与对抗',
-                      '角色之间的争执、对抗与张力强度。',
-                      _strategy.conflictIntensity,
-                      (IntensityLevel v) {
-                        setState(() =>
-                            _strategy = _strategy.copyWith(conflictIntensity: v));
-                        _saveStrategy();
-                      },
-                    ),
-                    _intensityRow(
-                      '暴力描写',
-                      '打斗、受伤等场面的写实程度。',
-                      _strategy.violenceIntensity,
-                      (IntensityLevel v) {
-                        setState(() =>
-                            _strategy = _strategy.copyWith(violenceIntensity: v));
-                        _saveStrategy();
-                      },
-                    ),
-                    _intensityRow(
-                      '恐怖与惊悚',
-                      '压抑感、惊悚氛围与不适感的浓度。',
-                      _strategy.horrorIntensity,
-                      (IntensityLevel v) {
-                        setState(() =>
-                            _strategy = _strategy.copyWith(horrorIntensity: v));
-                        _saveStrategy();
-                      },
-                    ),
-                    _intensityRow(
-                      '亲密描写',
-                      '亲密互动的展开程度。',
-                      _strategy.intimacyIntensity,
-                      (IntensityLevel v) {
-                        setState(() =>
-                            _strategy = _strategy.copyWith(intimacyIntensity: v));
-                        _saveStrategy();
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ===== 5. 用词限制 =====
-            // 用户不想看到的表达，跨角色生效。世界的「禁止输出词语」是设定层面，
-            // 这里是使用者的阅读偏好，两者互不覆盖。
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.block_outlined, color: cs.primary, size: 20),
-                        const SizedBox(width: 8),
-                        FitText(
-                          '用词限制',
-                          style: ts.titleMedium?.copyWith(
-                            fontWeight: AppWeight.medium,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    FitText(
-                      '不想让 AI 说出口的词。用逗号、顿号或空格分隔，留空表示不限制。',
-                      style: ts.bodySmall?.copyWith(color: cs.outline),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _bannedCtrl,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: '禁止输出词语',
-                        hintText: '如：该死，随便，无所谓',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      onSubmitted: (_) => _saveBannedWords(),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton.tonal(
-                      onPressed: _saveBannedWords,
-                      child: const FitText('应用'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // ===== 6. 高级 =====
-            // 三层结构的进阶项都在这一页：预设 / 主轴 / 细项 / 冲突提示 / 预览。
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
-              ),
-              child: ListTile(
-                leading: Icon(Icons.tune, color: cs.primary, size: 20),
-                title: FitText(
-                  '高级',
-                  style: ts.bodyLarge?.copyWith(fontWeight: AppWeight.medium),
-                ),
-                subtitle: FitText(
-                  '预设方案、叙事结构、节奏、冲突来源等进阶项',
-                  style: ts.bodySmall?.copyWith(color: cs.outline),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) =>
-                        PromptStrategyAdvancedPage(controller: widget.controller),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        bottom: AppSpacing.xs,
       ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 18, color: cs.onSurfaceVariant),
+          AppSpacing.wSm,
+          Expanded(
+            child: FitText(
+              title,
+              style: ts.labelLarge?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 两选一：胶囊分段按钮 + 一行 hint（替代原来整块的说明方框）。
+class _ChoiceBlock extends StatelessWidget {
+  const _ChoiceBlock({
+    required this.cs,
+    required this.ts,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+    required this.hint,
+  });
+
+  final ColorScheme cs;
+  final TextTheme ts;
+  final List<String> options;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              segments: <ButtonSegment<int>>[
+                for (int i = 0; i < options.length; i++)
+                  ButtonSegment<int>(value: i, label: FitText(options[i])),
+              ],
+              selected: <int>{selected},
+              onSelectionChanged: (Set<int> v) => onSelect(v.first),
+            ),
+          ),
+          AppSpacing.hSm,
+          Text(hint, style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 折叠行：收起态右侧带当前值。
+class _ExpandableTile extends StatelessWidget {
+  const _ExpandableTile({
+    required this.cs,
+    required this.ts,
+    required this.title,
+    required this.value,
+    required this.expanded,
+    required this.onTap,
+    required this.child,
+  });
+
+  final ColorScheme cs;
+  final TextTheme ts;
+  final String title;
+  final String value;
+  final bool expanded;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ListTile(
+          contentPadding: AppInsets.tile,
+          title: FitText(
+            title,
+            style: ts.bodyLarge?.copyWith(fontWeight: AppWeight.medium),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              AppSpacing.wSm,
+              Icon(
+                expanded ? Icons.expand_less : Icons.expand_more,
+                color: cs.onSurfaceVariant,
+              ),
+            ],
+          ),
+          onTap: onTap,
+        ),
+        if (expanded) child,
+      ],
     );
   }
 }

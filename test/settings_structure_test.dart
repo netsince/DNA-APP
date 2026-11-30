@@ -69,16 +69,19 @@ void main() {
       }
     });
 
-    test('分组数为 8，第 7 组是社区（按用户任务而非技术模块）', () {
+    test('分组数为 5，最后一组是「社区与关于」', () {
+      // 2026-11 评审：8 组收到 5 组。原「记忆与上下文」「界面与显示」「关于」
+      // 都只有一个入口，却各占一个组头；语音/外观合成「显示与声音」，
+      // 社区与关于合并，低频项留最后一组。
       final Set<SettingsGroupId> groups = <SettingsGroupId>{
         for (final SettingsEntrySpec e in settingsTree) e.groupId,
       };
-      expect(groups.length, 8);
-      expect(settingsGroups.length, 8);
+      expect(groups.length, 5);
+      expect(settingsGroups.length, 5);
       expect(
-        settingsGroups[6].id,
+        settingsGroups.last.id,
         SettingsGroupId.community,
-        reason: '第 7 组应为社区（第 8 组是关于）',
+        reason: '最后一组应为「社区与关于」（低频，沉底）',
       );
     });
 
