@@ -227,14 +227,14 @@ void main() {
       // 完整模式主页应无输入框。
       expect(find.byType(TextField).evaluate().length, 0);
 
-      // ⋮ 是**就地菜单**(采样参数微调 / 模型与服务商管理 / 切换模式),
+      // ⋮ 是**就地菜单**(采样参数 / 模型与服务商 / 切换模式),
       // 不再是"打开另一张带 3 个 Tab 的整页"(审计 3.2)。
       await t.tap(find.byIcon(Icons.more_vert));
       await t.pumpAndSettle();
       // 只断言"菜单里确实有这几条命令"：PopupMenuButton 的 itemBuilder
       // 在展开期间可能被测量过多次，按数量断言会把实现细节写死。
-      expect(findText('采样参数微调'), findsWidgets);
-      expect(findText('模型与服务商管理'), findsWidgets);
+      expect(findText('采样参数'), findsWidgets);
+      expect(findText('模型与服务商'), findsWidgets);
       // 当前是完整模式 ⇒ 菜单项应是"切换到简易模式"。
       await t.tap(findText('切换到简易模式').last);
       await t.pumpAndSettle();

@@ -166,7 +166,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('存储空间'),
+        title: const FitText('占用空间'),
         actions: <Widget>[
           if (_scanning)
             const Padding(
@@ -290,6 +290,9 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
               ),
             ),
           ),
+        // 「某一类占了 74%，可我不知道那是什么」——每一类本来就能点进去看
+        // 具体文件，但页面没说。这条只说清「点得开」，不替数据解释来源。
+        const SettingHint('点任一类可看里面具体是哪些文件'),
       ],
     );
   }

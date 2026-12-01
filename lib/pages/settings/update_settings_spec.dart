@@ -27,7 +27,7 @@ const String _autoSubtitle = '每次启动自动检查一次';
 const String _autoHint = '关闭后仅在你手动点击时检查';
 
 const String _checkTitle = '立即检查更新';
-const String _checkSubtitle = '查询 GitHub 最新发布版本';
+const String _checkSubtitle = '查 GitHub 最新版本';
 const String _checkingTitle = '正在检查…';
 
 /// 手动检查一次：有新版就弹更新窗口，否则提示已是最新。
@@ -84,16 +84,21 @@ String _errorLabel(UpdateCheckError error) => switch (error) {
 /// 更新设置页的完整声明。
 final FieldsEntry updateCheckEntry = FieldsEntry(
   id: 'updateCheck',
-  groupId: SettingsGroupId.about,
+  // 分组已从 8 收到 5：「关于」并入「社区与关于」。这个入口不在主页上
+  // （从「版本与开源」里进），但搜索索引会读它的 groupId —— 指向已不存在的
+  // 分组会让搜索页在 firstWhere 处抛 Bad state。
+  groupId: SettingsGroupId.community,
   icon: Icons.system_update_alt,
   title: '更新设置',
   subtitle: '启动时检查更新，也能手动检查',
   sections: <SettingSectionSpec>[
+    // 一页只有一个开关 + 一个按钮时，不该分成两段（每段各带标题与说明，
+    // 层级比内容还重）。合成一段：自动检查在前，手动检查在后。
     SettingSectionSpec(
       id: 'updateCheck.auto',
       icon: Icons.system_update_alt,
-      title: '自动检查',
-      description: '有新版时弹窗提示。',
+      title: '更新检查',
+      description: '有新版时弹窗，也可随时手动查一次。',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'updateCheck.updateCheckEnabled',
@@ -103,14 +108,6 @@ final FieldsEntry updateCheckEntry = FieldsEntry(
           key: 'updateCheckEnabled',
           defaultValue: true,
         ),
-      ],
-    ),
-    SettingSectionSpec(
-      id: 'updateCheck.manual',
-      icon: Icons.wifi_tethering,
-      title: '手动检查',
-      description: '只读发布信息,不自动下载。',
-      items: <SettingItemSpec>[
         SettingAction(
           id: 'updateCheck.checkNow',
           title: _checkTitle,

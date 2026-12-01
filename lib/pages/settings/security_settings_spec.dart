@@ -14,6 +14,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/app_settings.dart';
 import '../../widgets/setting_section.dart';
 import 'spec/settings_spec.dart';
 
@@ -35,13 +36,18 @@ final FieldsEntry securityEntry = FieldsEntry(
   groupId: SettingsGroupId.dataSecurity,
   icon: Icons.lock_outline,
   title: '安全与隐私',
-  subtitle: '应用锁、删除前的二次确认',
+  subtitle: '应用锁、删除确认',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'security.biometric',
       icon: Icons.fingerprint,
       title: '生物识别与密码保护',
       description: '用指纹、面容或锁屏密码保护隐私。',
+      summaryOf: (AppSettings s) {
+        final int on = (s.requireAuthForApp ? 1 : 0) +
+            (s.requireAuthForArchive ? 1 : 0);
+        return on == 0 ? '两项均未开启' : '$on 项开启';
+      },
       items: <SettingItemSpec>[
         SettingAction(
           id: 'security.biometricNotice',
@@ -54,14 +60,14 @@ final FieldsEntry securityEntry = FieldsEntry(
         SettingToggle(
           id: 'security.requireAuthForApp',
           title: '进入应用需验证',
-          subtitle: '每次开启或从后台切回时验证身份',
+          subtitle: '打开或切回时验证身份',
           key: 'requireAuthForApp',
           visibleWhen: (SettingsRuntime r) => r.biometricEnrolled,
         ),
         SettingToggle(
           id: 'security.requireAuthForArchive',
           title: '查看归档需验证',
-          subtitle: '访问归档内容前先验证身份',
+          subtitle: '看归档前先验证身份',
           key: 'requireAuthForArchive',
           visibleWhen: (SettingsRuntime r) => r.biometricEnrolled,
         ),
@@ -72,12 +78,13 @@ final FieldsEntry securityEntry = FieldsEntry(
       icon: Icons.security_outlined,
       title: '防误触保护',
       description: '避免误删角色、世界或聊天记录。',
+      summaryOf: (AppSettings s) => s.requireNameToDelete ? '需输名' : '长按确认',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'security.requireNameToDelete',
           title: '删除前需输入名称确认',
-          subtitle: '开启时需完整输入要删除的目标名称',
-          hint: '关闭后改为长按删除按钮 5 秒倒计时确认。',
+          subtitle: '要输入目标名称才能删',
+          hint: '关掉后改成长按 5 秒确认。',
           key: 'requireNameToDelete',
         ),
       ],

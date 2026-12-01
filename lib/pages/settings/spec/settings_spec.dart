@@ -452,6 +452,7 @@ class SettingSectionSpec {
     this.icon,
     this.description,
     this.trailing,
+    this.summaryOf,
     this.items = const <SettingItemSpec>[],
   });
 
@@ -468,6 +469,15 @@ class SettingSectionSpec {
   /// 分组标题右侧的附加标记（如 Beta 徽标）。
   final Widget? trailing;
 
+  /// 分组标题右侧的**当前值摘要**（收起态也显示）。
+  ///
+  /// 为什么需要它：一页七八组折叠起来时，只留「界面元素 ›」这种空壳标题，
+  /// 用户必须逐组点开才知道现在是什么状态。带上「胶囊 · 全屏」这类摘要后，
+  /// 收起态也能判断，折叠才不亏。
+  ///
+  /// 与 [trailing] 互斥：两者都占标题右侧，同时给时 [summaryOf] 优先。
+  final String Function(AppSettings)? summaryOf;
+
   final List<SettingItemSpec> items;
 }
 
@@ -481,6 +491,7 @@ sealed class SettingsEntrySpec {
     this.icon,
     this.visibleWhen,
     this.gate = SettingsGate.always,
+    this.statusOf,
   });
 
   /// 入口标识（稳定，不翻译）。
@@ -502,6 +513,13 @@ sealed class SettingsEntrySpec {
   final bool Function(SettingsRuntime runtime)? visibleWhen;
 
   final SettingsGate gate;
+
+  /// 入口行右侧的**当前值**（如「跟随系统 · 系统字体」「已关闭」）。
+  ///
+  /// 主页的每一行过去只有标题 + 一句功能描述 + 箭头，用户必须逐页点开才知道
+  /// 现在是什么。能低成本从 [AppSettings] 读出来的值就挂在这里；读不出来的
+  /// （例如需要扫描磁盘的「占用空间」）留 null，行尾就不显示——不编数据。
+  final String Function(AppSettings settings)? statusOf;
 }
 
 /// 由字段树生成的页面。
@@ -514,6 +532,7 @@ class FieldsEntry extends SettingsEntrySpec {
     super.icon,
     super.visibleWhen,
     super.gate,
+    super.statusOf,
     required this.sections,
     this.resolveRuntime,
   });
@@ -537,6 +556,7 @@ class CustomEntry extends SettingsEntrySpec {
     super.icon,
     super.visibleWhen,
     super.gate,
+    super.statusOf,
     required this.builder,
   });
 

@@ -161,7 +161,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
               child: ListTile(
                 leading: const Icon(Icons.restart_alt),
                 title: const FitText('重新进入 OOBE'),
-                subtitle: const FitText('重新进入首次启动引导流程。'),
+                subtitle: const FitText('重新走一遍首次启动引导'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _restartOobe,
               ),

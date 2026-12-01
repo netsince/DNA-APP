@@ -11,13 +11,18 @@ import 'settings/settings_search_page.dart';
 
 /// 设置主页。
 ///
-/// 分组与入口的内容全部来自 [settingsCatalog]（单一数据源），
-/// 这里只负责装配外壳：顶栏（含搜索入口）+ 可保留滚动位置的内容体。
-/// 分组原则与设计约束见 settings/settings_catalog.dart。
-/// 设置栏目装配。
+/// 分组与入口的内容全部来自 [settingsCatalog]（单一数据源），这里只负责装配
+/// 外壳：搜索框 + 可保留滚动位置的内容体。
 ///
-/// 滚动位置(跨子页面保留)住在装配闭包里,随壳常驻:
-/// 切去别的栏目再回来,位置还在。
+/// ## 2026-11 结构评审后的变化
+///
+/// * **搜索从标题栏图标变成页内搜索框**：原来只有一个 24×24 图标，普通用户
+///   看不出那是「搜全部设置」；搜索框吸顶，滚动时不消失。
+/// * **宽窗两列**：1280×832 下单列要滚 617px 才能看全 14 项，而每行右侧约
+///   300px 是空的。改成两列分组栅格后一屏放完（分组按原顺序切段，先读左列）。
+/// * **行尾显示当前值**：能从 [AppSettings] 读出来的值直接写在行尾，
+///   未配置的项用警示色（`statusOf` 见 settings_spec.dart）。
+/// * **组头收紧**：图标 20→18px、组间距 24→16px，让「分类」与「条目」分层。
 SectionPageData settingsSection(AppController controller) {
   // 结构守护测试(settings_structure_test)以此名字断言"滚动位置保留"。
   // ignore: no_leading_underscores_for_local_identifiers
@@ -28,24 +33,13 @@ SectionPageData settingsSection(AppController controller) {
     contentMaxWidth: AppSize.pageMaxWidth,
     appBar: (BuildContext context) => AppBar(
       title: const FitText('设置'),
-      actions: <Widget>[
-        IconButton(
-          tooltip: '搜索设置',
-          icon: const Icon(Icons.search),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => SettingsSearchPage(controller: controller),
-            ),
-          ),
-        ),
-      ],
     ),
     body: (BuildContext context) =>
         SettingsBody(controller: controller, scrollOffset: _scrollOffset),
   );
 }
 
-/// 设置内容体:居中限宽的可滚动分组列表。
+/// 设置内容体：搜索框 + 居中限宽的分组列表（宽窗两列）。
 class SettingsBody extends StatelessWidget {
   const SettingsBody({
     super.key,
@@ -57,9 +51,12 @@ class SettingsBody extends StatelessWidget {
 
   /// 跨页面保留的滚动位置。
   ///
-  /// 从子页返回时回到原来的位置,而不是跳回顶部 —— 主页有 7 个分组,
-  /// 内容超过一屏,跳回顶部会让用户重新滚一遍。
+  /// 从子页返回时回到原来的位置，而不是跳回顶部 —— 主页有多组、内容超过
+  /// 一屏，跳回顶部会让用户重新滚一遍。
   final ValueNotifier<double> scrollOffset;
+
+  /// 宽窗从这个宽度起改用两列分组栅格（M3 expanded 的起点）。
+  static const double _twoColumnWidth = 840;
 
   void _push(BuildContext context, Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -67,32 +64,62 @@ class SettingsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final List<SettingsGroup> groups = settingsCatalog(controller);
+
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double w = constraints.maxWidth > AppSize.settingsMaxWidth
             ? AppSize.settingsMaxWidth
             : constraints.maxWidth;
+        final bool twoColumn = constraints.maxWidth >= _twoColumnWidth;
         return Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: w),
-            child: _SettingsScrollBody(
-              initialOffset: scrollOffset.value,
-              onOffsetChanged: (double v) => scrollOffset.value = v,
+            child: Column(
               children: <Widget>[
-                for (final SettingsGroup group in settingsCatalog(controller))
-                  _GroupTile(
-                    group: group,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.lg,
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                  ),
+                  child: _SearchBar(
+                    controller: controller,
+                    onOpen: () => _push(
+                      context,
+                      SettingsSearchPage(controller: controller),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _SettingsScrollBody(
+                    initialOffset: scrollOffset.value,
+                    onOffsetChanged: (double v) => scrollOffset.value = v,
+                    twoColumn: twoColumn,
+                    columns: twoColumn ? _split(groups) : <List<SettingsGroup>>[groups],
                     onOpen: (SettingsEntry entry) {
                       // 记一次打开：搜索页的「常用 / 最近使用」靠它。
                       SettingsUsageStore.instance.record(entry.spec.id);
                       _push(context, entry.page());
                     },
-                  ),              ],
+                  ),
+                ),
+              ],
             ),
           ),
         );
       },
     );
+  }
+
+  /// 按**原顺序**切成两段（左列前 k 组，右列其余），k 取两列组数最接近的切点。
+  ///
+  /// 不用「谁矮塞谁」：那会把第 2 组甩到右列，左列只剩 1/3/5 组，读起来是跳读。
+  static List<List<SettingsGroup>> _split(List<SettingsGroup> groups) {
+    if (groups.length < 2) return <List<SettingsGroup>>[groups];
+    final int k = (groups.length + 1) ~/ 2;
+    return <List<SettingsGroup>>[groups.sublist(0, k), groups.sublist(k)];
   }
 }
 
@@ -101,12 +128,16 @@ class _SettingsScrollBody extends StatefulWidget {
   const _SettingsScrollBody({
     required this.initialOffset,
     required this.onOffsetChanged,
-    required this.children,
+    required this.columns,
+    required this.onOpen,
+    required this.twoColumn,
   });
 
   final double initialOffset;
   final ValueChanged<double> onOffsetChanged;
-  final List<Widget> children;
+  final List<List<SettingsGroup>> columns;
+  final ValueChanged<SettingsEntry> onOpen;
+  final bool twoColumn;
 
   @override
   State<_SettingsScrollBody> createState() => _SettingsScrollBodyState();
@@ -129,28 +160,85 @@ class _SettingsScrollBodyState extends State<_SettingsScrollBody> {
     super.dispose();
   }
 
+  Widget _column(List<SettingsGroup> groups) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (final SettingsGroup group in groups)
+            _GroupTile(group: group, onOpen: widget.onOpen),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    if (!widget.twoColumn) {
+      return ListView(
+        controller: _ctrl,
+        padding: AppInsets.page,
+        children: <Widget>[
+          for (final SettingsGroup group in widget.columns.first)
+            _GroupTile(group: group, onOpen: widget.onOpen),
+        ],
+      );
+    }
+    return SingleChildScrollView(
       controller: _ctrl,
       padding: AppInsets.page,
-      children: widget.children,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(child: _column(widget.columns[0])),
+          AppSpacing.wLg,
+          Expanded(child: _column(widget.columns[1])),
+        ],
+      ),
     );
   }
 }
 
-/// 一个设置分组：分组小标题 + 直接贴在 surface 上的行。
+/// 吸顶搜索框（M3 docked search bar 形态）。
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({required this.controller, required this.onOpen});
+
+  final AppController controller;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    final TextTheme ts = Theme.of(context).textTheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: SizedBox(
+          height: 56,
+          child: Row(
+            children: <Widget>[
+              AppSpacing.wLg,
+              Icon(Icons.search, color: cs.onSurfaceVariant),
+              AppSpacing.wMd,
+              Expanded(
+                child: Text(
+                  '搜索设置',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              AppSpacing.wLg,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一个设置分组：分组小标题 + 一张底里的若干行。
 ///
-/// 分组内容来自 [settingsCatalog]，这里只负责画、不持有数据。
-///
-/// ## 为什么不再「每组一张卡」（审计 3.3 / 4.2）
-///
-/// 卡片是「可整体操作的内容单元」的容器。设置分组不是那种单元 —— 它就是
-/// 一串同构的行。给每组套一张卡，等于用容器（描边/圆角/卡片间距）代替
-/// **字号阶 + 间距**来表达层级，结果一屏七个框，谁也不是重点。
-///
-/// 现在层级由三件事建立：小标题的字号与语义色（`titleSmall` + `onSurfaceVariant`，
-/// `primary` 只留给可交互元素）、组间距、以及组内至多一根 Divider。
+/// 层级由三件事建立：小标题的字号与语义色、组间距、以及组内至多一根 Divider。
 class _GroupTile extends StatelessWidget {
   const _GroupTile({required this.group, required this.onOpen});
 
@@ -159,8 +247,6 @@ class _GroupTile extends StatelessWidget {
 
   /// 行内文字的左边缘：行内边距 + leading 图标 + `ListTile` 默认的
   /// horizontalTitleGap（正好等于 [AppSpacing.lg]）。
-  ///
-  /// Divider 用这个缩进，才能和行标题对齐而不是从屏幕边走。
   static const double _rowTextIndent =
       AppSpacing.lg + AppSize.iconCard + AppSpacing.lg;
 
@@ -172,38 +258,29 @@ class _GroupTile extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // 分组小标题：左缘对齐**行的 leading 图标**（AppSpacing.lg = 16）。
-        // 选「与图标同列」而不是「与行标题同列」：图标是一条稳定的竖轨，
-        // 不依赖 ListTile 内部的 horizontalTitleGap；行标题比它再右移 16，
-        // 读起来仍是同一列（图标列）对齐。
         Padding(
           padding: const EdgeInsets.only(
             left: AppSpacing.lg,
             right: AppSpacing.lg,
-            bottom: AppSpacing.sm,
+            bottom: AppSpacing.xs,
           ),
           child: Row(
             children: <Widget>[
               Icon(
                 group.icon,
-                size: AppSize.iconCard,
+                size: 18,
                 color: cs.onSurfaceVariant,
               ),
               AppSpacing.wSm,
               Expanded(
                 child: FitText(
                   group.title,
-                  style: ts.titleSmall?.copyWith(
-                    fontWeight: AppWeight.medium,
-                    color: cs.onSurfaceVariant,
-                  ),
+                  style: ts.labelLarge?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
             ],
           ),
         ),
-        // 入口行放进一张有底色的卡：标题在卡外、行在卡内，
-        // 一眼能看出「这几行属于上面那个分组」（此前全部贴页面底色，难以辨认）。
         AppSurfaceList(
           children: <Widget>[
             for (int i = 0; i < group.entries.length; i++) ...<Widget>[
@@ -220,8 +297,7 @@ class _GroupTile extends StatelessWidget {
             ],
           ],
         ),
-        // 组间距现在是唯一的分组信号，所以比原来的卡片间距大一档。
-        AppSpacing.hXl,
+        AppSpacing.hLg,
       ],
     );
   }
@@ -229,10 +305,9 @@ class _GroupTile extends StatelessWidget {
 
 /// 设置入口行。
 ///
-/// 设计要点(参考 Operit 的 `CompactSettingsItem`):
-/// * **裸图标**,不用 38×38 色块 —— 色块视觉重量过大,一屏多个会显得吵;
-/// * 副标题 **`maxLines: 1`** 强制单行,用代码逼着文案写短;
-/// * 内边距收紧,一屏能看到更多入口。
+/// * **裸图标**，不用色块 —— 色块视觉重量过大，一屏多个会显得吵；
+/// * 副标题 **`maxLines: 1`** 强制单行，用代码逼着文案写短；
+/// * 行尾给**当前值**（`statusOf`），未配置用警示色；没有值的项只留箭头。
 class _EntryTile extends StatelessWidget {
   const _EntryTile({required this.entry, required this.onTap});
 
@@ -245,6 +320,7 @@ class _EntryTile extends StatelessWidget {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final TextTheme ts = Theme.of(context).textTheme;
     final bool on = entry.enabled;
+    final String? status = entry.status;
 
     return ListTile(
       enabled: on,
@@ -271,12 +347,30 @@ class _EntryTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Icon(
-        Icons.chevron_right,
-        color: on ? cs.onSurfaceVariant : cs.outline.withValues(alpha: AppAlpha.half),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (status != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 168),
+              child: Text(
+                status,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: ts.bodySmall?.copyWith(
+                  color: on ? cs.onSurfaceVariant : cs.outline,
+                ),
+              ),
+            ),
+          if (status != null) AppSpacing.wSm,
+          Icon(
+            Icons.chevron_right,
+            color: on ? cs.onSurfaceVariant : cs.outline.withValues(alpha: AppAlpha.half),
+          ),
+        ],
       ),
       onTap: on ? onTap : null,
     );
   }
 }
-

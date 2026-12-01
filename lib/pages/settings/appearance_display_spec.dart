@@ -146,13 +146,15 @@ final FieldsEntry appearanceEntry = FieldsEntry(
   id: 'appearance',
   groupId: SettingsGroupId.appearance,
   icon: Icons.dashboard_customize_outlined,
-  title: '外观与聊天界面',
-  subtitle: '明暗主题、强调色、气泡与半屏模式',
+  title: '主题与气泡',
+  subtitle: '明暗、强调色、字体、气泡与半屏',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'appearance.theme',
       icon: Icons.palette_outlined,
-      title: '明暗与配色',
+      title: '主题',
+      summaryOf: (AppSettings s) =>
+          '${_themeModeLabel(s.themeMode)} · ${s.accentMode == 'custom' ? '自定色' : '自动取色'}',
       items: <SettingItemSpec>[
         SettingChoice<String>(
           id: 'appearance.themeMode',
@@ -201,6 +203,8 @@ final FieldsEntry appearanceEntry = FieldsEntry(
       id: 'appearance.font',
       icon: Icons.text_fields,
       title: '字体',
+      summaryOf: (AppSettings s) =>
+          '${s.fontFamilyMode == 'sourcehan' ? '思源黑体' : '系统字体'} · ${AppFontScale.labelOf(s.fontSizeStep)}',
       items: <SettingItemSpec>[
         SettingChoice<String>(
           id: 'appearance.fontFamilyMode',
@@ -232,28 +236,14 @@ final FieldsEntry appearanceEntry = FieldsEntry(
           saveMode: SettingsSaveMode.onRelease,
           labelOf: (int value) => AppFontScale.labelOf(value),
         ),
-        SettingInt(
-          id: 'appearance.snackDuration',
-          title: '提示条停留时长',
-          hint: '底部提示（例如「已复制」）自动消失的时间。',
-          key: 'snackDurationMs',
-          defaultValue: kDefaultSnackDurationMs,
-          min: 1000,
-          max: 10000,
-          step: 500,
-          unit: '毫秒',
-          editor: NumberEditor.slider,
-          saveMode: SettingsSaveMode.onRelease,
-          // 有副作用：改完要立刻应用到 SnackBar 主题，所以走 writeOverride。
-          writeOverride: (AppController c, int value) =>
-              c.applySnackDuration(value),
-        ),
       ],
     ),
     SettingSectionSpec(
       id: 'appearance.elements',
       icon: Icons.tune,
-      title: '界面元素',
+      title: '聊天界面',
+      summaryOf: (AppSettings s) =>
+          '${s.chatInputStyle == 'capsule' ? '胶囊' : '经典'} · ${s.halfScreenChat ? '半屏' : '全屏'}',
       items: <SettingItemSpec>[
         SettingChoice<String>(
           id: 'appearance.chatInputStyle',
@@ -310,6 +300,24 @@ final FieldsEntry appearanceEntry = FieldsEntry(
           key: 'dynamicHalfScreen',
           visibleWhen: (SettingsRuntime r) => r.settings.halfScreenChat,
         ),
+        SettingInt(
+          // 「提示条停留时长」原来挂在「字体」段：它和字体无关，是界面反馈。
+          id: 'appearance.snackDuration',
+          title: '提示条停留',
+          hint: '底部提示（例如「已复制」）自动消失的时间。',
+          key: 'snackDurationMs',
+          defaultValue: kDefaultSnackDurationMs,
+          min: 1000,
+          max: 10000,
+          step: 500,
+          unit: '秒',
+          editor: NumberEditor.slider,
+          saveMode: SettingsSaveMode.onRelease,
+          labelOf: (int ms) => (ms / 1000).toStringAsFixed(1),
+          // 有副作用：改完要立刻应用到 SnackBar 主题，所以走 writeOverride。
+          writeOverride: (AppController c, int value) =>
+              c.applySnackDuration(value),
+        ),
       ],
     ),
     SettingSectionSpec(
@@ -317,6 +325,15 @@ final FieldsEntry appearanceEntry = FieldsEntry(
       icon: Icons.touch_app_outlined,
       title: '气泡快捷按钮',
       description: '关掉后仍可长按消息使用。',
+      summaryOf: (AppSettings s) {
+        final int on = <bool>[
+          s.showMessageAvatar,
+          s.showMessageRetry,
+          s.showMessageCopy,
+          s.showMessageContinue,
+        ].where((bool v) => v).length;
+        return '开启 $on / 4';
+      },
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'appearance.showMessageAvatar',
@@ -345,6 +362,8 @@ final FieldsEntry appearanceEntry = FieldsEntry(
       id: 'appearance.startup',
       icon: Icons.rocket_launch_outlined,
       title: '启动与导航',
+      summaryOf: (AppSettings s) =>
+          '${s.showBottomNav ? '底栏开' : '底栏关'} · ${s.enableCommunity ? '社区开' : '社区关'}',
       items: <SettingItemSpec>[
         // 开场动画：选项**由 kSplashAnimations 生成**，新增一段动画不用改这里。
         SettingChoice<String>(
@@ -419,3 +438,15 @@ final FieldsEntry appearanceEntry = FieldsEntry(
     ),
   ],
 );
+
+/// 明暗外观的短标签（分组收起态的摘要用）。
+String _themeModeLabel(String mode) {
+  switch (mode) {
+    case 'light':
+      return '亮色';
+    case 'dark':
+      return '暗色';
+    default:
+      return '跟随系统';
+  }
+}

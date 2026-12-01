@@ -60,7 +60,7 @@ List<SettingsSearchSection> buildSearchSections({
       if (recent.isEmpty)
         const SettingsSearchSection(
           title: '最近使用',
-          hint: '打开过的设置会出现在这里。',
+          hint: '打开过的会出现在这里；也可以搜「主题」「音色」',
           hits: <SettingsSearchHit>[],
         ),
     ];

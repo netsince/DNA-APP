@@ -106,7 +106,22 @@ class SettingsFieldsPage extends StatelessWidget {
                 icon: section.icon,
                 title: section.title,
                 description: section.description,
-                trailing: section.trailing,
+                // 分组标题右侧：有摘要就显示当前值（收起态也看得见），否则用
+                // 声明里给的静态标记（如 Beta 徽标）。
+                trailing: section.summaryOf != null
+                    ? Text(
+                        section.summaryOf!(settings),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(
+                              color:
+                                  Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      )
+                    : section.trailing,
                 // 渐进式披露的最后一层：一页七八组时默认收起，只展开第一组。
                 // 两条例外——
                 // * 项很少（< [kAutoExpandItemThreshold]）的组收起来反而多一次点击；

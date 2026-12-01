@@ -32,6 +32,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../widgets/setting_section.dart';
+import '../../models/app_settings.dart';
 import 'spec/settings_spec.dart';
 
 /// 世界书注入的定位说明（词条本身在世界页编辑）。
@@ -43,30 +44,33 @@ Widget _loreScopeHint() => const SettingHint(
 /// 剧情摘要与上下文页的完整声明。
 final FieldsEntry conversationSummaryEntry = FieldsEntry(
   id: 'conversationSummary',
-  groupId: SettingsGroupId.memory,
+  groupId: SettingsGroupId.dialogue,
   icon: Icons.history_edu_outlined,
-  title: '剧情摘要与上下文',
-  subtitle: 'AI 记得多久、世界书怎么生效',
+  title: '记忆与摘要',
+  subtitle: '摘要周期、字数、世界书',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'conversationSummary.trigger',
       icon: Icons.history_edu_outlined,
-      title: '剧情摘要',
+      title: '自动摘要',
       description: '对话变长后，让 AI 记住前文。',
+      summaryOf: (AppSettings s) => s.autoSummaryPrompt
+          ? '每 ${s.summaryTurnInterval} 轮'
+          : '已关闭',
       items: <SettingItemSpec>[
         // 旧页面拨这个开关时会连 summaryTurnInterval 一起写回（saveSummarySettings
         // 一次写两个字段），但写的是当前值 —— 只改一个键落盘结果相同。
         SettingToggle(
           id: 'conversationSummary.autoSummaryPrompt',
           title: '自动生成摘要',
-          subtitle: '达到下面的条件时，提示 AI 总结前文。',
+          subtitle: '满足条件时自动总结前文',
           key: 'autoSummaryPrompt',
           defaultValue: true,
         ),
         SettingInt(
           id: 'conversationSummary.summaryTurnInterval',
-          title: '达到多少轮对话时摘要',
-          hint: '计数的是对话轮数（一问一答算两轮），不是消息条数。',
+          title: '每多少轮摘要一次',
+          hint: '按对话轮数计，一问一答算两轮',
           key: 'summaryTurnInterval',
           defaultValue: 200,
           min: 10,
@@ -78,7 +82,7 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         SettingInt(
           id: 'conversationSummary.summaryWordThreshold',
           title: '新增多少字后摘要',
-          hint: '与上面的轮数条件满足任意一个就会触发。填 0 表示只看轮数。',
+          hint: '与轮数条件满足任意一个即触发',
           key: 'summaryWordThreshold',
           defaultValue: 6000,
           min: 0,
@@ -93,13 +97,15 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'conversationSummary.history',
       icon: Icons.inventory_2_outlined,
-      title: '携带多少历史',
+      title: '上下文范围',
       description: '发给 AI 的对话范围，超出从最早的开始丢。',
+      summaryOf: (AppSettings s) =>
+          '${s.maxContextMessages} 条 · ${s.maxContextTokens} Token',
       items: <SettingItemSpec>[
         SettingInt(
           id: 'conversationSummary.maxContextMessages',
           title: '最多带上多少条消息',
-          subtitle: '只影响发送给 AI 的范围，聊天记录本身不会丢。',
+          hint: '超出后从最早的消息开始丢',
           key: 'maxContextMessages',
           defaultValue: 120,
           min: 0,
@@ -112,9 +118,7 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         SettingInt(
           id: 'conversationSummary.maxContextTokens',
           title: '最多占用多少记忆容量',
-          hint:
-              'Token 是 AI 计量文字用量的单位，1 个汉字约等于 1 个 Token。'
-              '范围太大或太小都不合适，拿不准就保持默认。',
+          hint: 'Token 计量文字用量，约一个汉字一个',
           key: 'maxContextTokens',
           defaultValue: 8000,
           min: 0,
@@ -129,8 +133,10 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'conversationSummary.lore',
       icon: Icons.public_outlined,
-      title: '世界书注入',
+      title: '世界书',
       description: '控制世界观词条被激活后如何注入对话。',
+      summaryOf: (AppSettings s) =>
+          '命中后 ${s.loreStickyRounds} 轮 · 最多 ${s.loreMaxEntries} 条',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'conversationSummary.loreScopeHint',
