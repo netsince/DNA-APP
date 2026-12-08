@@ -14,6 +14,14 @@ class HiveService {
   static const String _conversationsBox = 'conversations';
   static const String _settingsBox = 'settings';
 
+  /// 「自由排列」的槽位顺序单独存一个 box：它是**一个字符串数组**，不是记录集合。
+  ///
+  /// 为什么不全塞进 sessions box：那个 box 的每个 value 都是一个会话的 JSON，
+  /// 混进一条「顺序」会让 `getConversations()` 的解码直接炸。也正因为独立，
+  /// 拖动一下只需重写这一个值，不必整表重写全部会话（改动前的做法）。
+  static const String _conversationOrderBox = 'conversation_order';
+  static const String _conversationOrderKey = 'manual';
+
   Future<void> init() async {
     if (kIsWeb) {
       // Web 无文件系统：Hive 直接使用 IndexedDB，路径参数在 Web 上被忽略。
@@ -155,11 +163,32 @@ class HiveService {
     }
   }
 
+  /// 读「自由排列」的槽位顺序。没有记录（首次升级、清空数据后）返回空表。
+  Future<List<String>> getConversationManualOrder() async {
+    final box = await Hive.openBox<String>(_conversationOrderBox);
+    final String? raw = box.get(_conversationOrderKey);
+    if (raw == null || raw.isEmpty) return <String>[];
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>[];
+      return decoded.whereType<String>().toList();
+    } catch (_) {
+      // 外部工具写坏了就当没有：排序会退回「按 createdAt 追加」，不会丢会话。
+      return <String>[];
+    }
+  }
+
+  Future<void> saveConversationManualOrder(List<String> order) async {
+    final box = await Hive.openBox<String>(_conversationOrderBox);
+    await box.put(_conversationOrderKey, jsonEncode(order));
+  }
+
   Future<void> clearAll() async {
     await Hive.deleteBoxFromDisk(_tasBox);
     await Hive.deleteBoxFromDisk(_identitiesBox);
     await Hive.deleteBoxFromDisk(_worldsBox);
     await Hive.deleteBoxFromDisk(_conversationsBox);
     await Hive.deleteBoxFromDisk(_settingsBox);
+    await Hive.deleteBoxFromDisk(_conversationOrderBox);
   }
 }

@@ -1,3 +1,4 @@
+import '../utils/conversation_sort.dart';
 import '../utils/message_processor.dart';
 import 'llm_model_config.dart';
 import 'llm_provider_config.dart';
@@ -93,6 +94,7 @@ class AppSettings {
     this.activeModelId = LlmModelConfig.defaultId,
     this.providers = const <LlmProviderConfig>[],
     this.models = const <LlmModelConfig>[],
+    this.conversationSortMode = kDefaultConversationSortMode,
   })  : _dynamicHalfScreen = dynamicHalfScreen,
         _simpleModelMode = simpleModelMode;
 
@@ -168,6 +170,7 @@ class AppSettings {
       deepseekThinkingEnabled: true,
       deepseekThinkingEffort: 'high',
       simpleModelMode: true,
+      conversationSortMode: kDefaultConversationSortMode,
       activeModelId: LlmModelConfig.defaultId,
       providers: <LlmProviderConfig>[LlmProviderConfig.defaultConfig()],
       models: <LlmModelConfig>[LlmModelConfig.defaultConfig()],
@@ -453,6 +456,13 @@ class AppSettings {
   final bool? _simpleModelMode;
   bool get simpleModelMode => _simpleModelMode ?? true;
 
+  /// 会话列表的排序方式。默认「最近更新，新的在上」。
+  ///
+  /// 存的是枚举名的字符串（`recentFirst` / `recentLast` / `manual`），由
+  /// `SettingsService._writeSpec` 按 text 写入。读的时候走
+  /// `conversationSortModeFromName`，未知值退回默认，不抛错。
+  final ConversationSortMode conversationSortMode;
+
   /// 当前激活生效的模型 ID（默认指向 DNAAPP.MODELSETTING.MODEL.DEFAULT）。
   final String activeModelId;
 
@@ -541,6 +551,7 @@ class AppSettings {
       'deepseekThinkingEnabled': deepseekThinkingEnabled,
       'deepseekThinkingEffort': deepseekThinkingEffort,
       'simpleModelMode': simpleModelMode,
+      'conversationSortMode': conversationSortMode.name,
       'activeModelId': activeModelId,
       'providers': providers.map((LlmProviderConfig p) => p.toJson()).toList(),
       'models': models.map((LlmModelConfig m) => m.toJson()).toList(),
@@ -651,6 +662,9 @@ class AppSettings {
       deepseekThinkingEffort:
           (json['deepseekThinkingEffort'] as String?) ?? 'high',
       simpleModelMode: (json['simpleModelMode'] as bool?) ?? true,
+      conversationSortMode: conversationSortModeFromName(
+        json['conversationSortMode'] as String?,
+      ),
       activeModelId:
           (json['activeModelId'] as String?) ?? LlmModelConfig.defaultId,
       providers: (json['providers'] as List<dynamic>?)
@@ -753,6 +767,7 @@ class AppSettings {
     bool? deepseekThinkingEnabled,
     String? deepseekThinkingEffort,
     bool? simpleModelMode,
+    ConversationSortMode? conversationSortMode,
     String? activeModelId,
     List<LlmProviderConfig>? providers,
     List<LlmModelConfig>? models,
@@ -839,6 +854,8 @@ class AppSettings {
       deepseekThinkingEffort:
           deepseekThinkingEffort ?? this.deepseekThinkingEffort,
       simpleModelMode: simpleModelMode ?? this.simpleModelMode,
+      conversationSortMode:
+          conversationSortMode ?? this.conversationSortMode,
       activeModelId: activeModelId ?? this.activeModelId,
       providers: providers ?? this.providers,
       models: models ?? this.models,

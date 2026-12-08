@@ -35,6 +35,7 @@ import '../appearance_display_spec.dart';
 import '../conversation_advanced_settings_spec.dart';
 import '../conversation_prompt_strategy_page.dart';
 import '../conversation_send_spec.dart';
+import '../conversation_sort_spec.dart';
 import '../conversation_summary_settings_spec.dart';
 import '../data_settings_page.dart';
 import '../free_image_settings_spec.dart';
@@ -126,6 +127,7 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     builder: (AppController c) => PromptStrategyPage(controller: c),
   ),
   conversationSendEntry,
+  conversationSortEntry,
   conversationSummaryEntry,
   ttsEntry,
   bgmEntry,

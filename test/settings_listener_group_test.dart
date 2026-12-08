@@ -26,6 +26,10 @@ class _FakeHive extends HiveService {
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
   @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
+  @override
   Future<void> deleteTa(String id) async {}
 }
 

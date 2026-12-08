@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dna/models/app_settings.dart';
 import 'package:dna/models/app_settings_patch.dart';
+import 'package:dna/utils/conversation_sort.dart';
 
 /// 设置写通道（applySettingsPatch）的行为测试。
 ///
@@ -27,7 +28,7 @@ void main() {
         final String key = entry.key;
         if (entry.value == SettingsValueKind.object) continue; // 复合对象不走标量通道
         final Object? current = before[key];
-        final Object next = _perturb(current, entry.value);
+        final Object next = _perturb(key, current, entry.value);
         final Map<String, dynamic> after = applySettingsPatch(
           base,
           key,
@@ -98,7 +99,16 @@ void main() {
 }
 
 /// 造一个与当前值不同的同类型值。
-Object _perturb(Object? current, SettingsValueKind kind) {
+///
+/// 按 **key** 判而不是按值的运行时类型判：[before] 来自 `toJson()`，枚举字段
+/// 在那里已经是字符串（`'recentFirst'`），类型信息早就丢了。
+Object _perturb(String key, Object? current, SettingsValueKind kind) {
+  if (key == 'conversationSortMode') {
+    for (final ConversationSortMode candidate in ConversationSortMode.values) {
+      if (candidate.name != current) return candidate.name;
+    }
+    throw StateError('枚举只有一个值，无法扰动：$current');
+  }
   switch (kind) {
     case SettingsValueKind.boolean:
       return current is bool ? !current : true;

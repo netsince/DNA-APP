@@ -37,6 +37,10 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => conversations;
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 
   // 渲染群聊时聊天页会补默认值并落盘;测试里没有 Hive,写成空实现。
   @override
