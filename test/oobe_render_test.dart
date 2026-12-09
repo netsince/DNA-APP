@@ -37,6 +37,10 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 
   // 完成引导时会把预置角色卡落库，测试替身必须接住这两次写入
   // （真实实现要开 Hive box，测试里没有 Hive 环境）。

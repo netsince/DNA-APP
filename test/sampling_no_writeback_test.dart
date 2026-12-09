@@ -22,6 +22,10 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 /// 全局采样参数不能被「编辑模型卡」覆盖。

@@ -29,6 +29,10 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 /// 上传功能的 UI 截图验证（golden）。

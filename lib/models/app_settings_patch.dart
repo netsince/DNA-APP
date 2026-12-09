@@ -23,6 +23,7 @@ library;
 import 'app_settings.dart';
 import 'prompt_strategy.dart';
 import 'quick_reply.dart';
+import '../utils/conversation_sort.dart';
 import '../utils/message_processor.dart' show RegexRule;
 
 /// 设置值的类型档位。声明层用它做类型校验，写入口用它决定怎么转型。
@@ -105,6 +106,7 @@ const Map<String, SettingsValueKind> settingsKeyKinds =
       'deepseekThinkingEnabled': SettingsValueKind.boolean,
       'deepseekThinkingEffort': SettingsValueKind.text,
       'simpleModelMode': SettingsValueKind.boolean,
+      'conversationSortMode': SettingsValueKind.text,
     };
 
 /// 带着写入口把值写进设置，返回**新**的 settings。
@@ -267,6 +269,10 @@ AppSettings applySettingsPatch(AppSettings s, String key, Object? value) {
       return s.copyWith(deepseekThinkingEffort: _asText(value));
     case 'simpleModelMode':
       return s.copyWith(simpleModelMode: _asBool(value));
+    case 'conversationSortMode':
+      return s.copyWith(
+        conversationSortMode: conversationSortModeFromName(_asText(value)),
+      );
     default:
       throw ArgumentError.value(key, 'key', '未在 applySettingsPatch 中声明的设置键');
   }

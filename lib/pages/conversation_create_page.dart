@@ -82,6 +82,10 @@ class _ConversationCreatePageState extends State<ConversationCreatePage> {
       groupPrompt: '',
       memberTaIds: <String>[taId],
       activeTaId: taId,
+      // 新建会话必须立刻带上时间戳：没有任何消息时，「最近更新」排序靠它
+      // 兜底，否则刚建的会话时间恒为 0，会排到整个列表的最底下。
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
 
     await widget.controller.upsertConversation(conversation);

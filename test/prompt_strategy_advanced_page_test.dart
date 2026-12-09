@@ -27,6 +27,10 @@ class FakeHiveService extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 /// FitText 继承自 Text，find.text 会把外层 FitText 和内层 Text 都命中。

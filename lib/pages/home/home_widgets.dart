@@ -9,6 +9,7 @@ import '../../services/image_storage.dart';
 import '../../state/app_controller.dart';
 import '../../theme/tokens.dart';
 import '../../utils/action_table.dart';
+import '../../utils/conversation_sort.dart';
 import '../../utils/error_display.dart';
 import '../../widgets/app_container.dart';
 import '../../widgets/app_surface.dart';
@@ -40,17 +41,14 @@ class ConversationListBody extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[controller.dataChanges, controller.settingsChanges]),
       builder: (BuildContext context, Widget? _) {
-        final List<Conversation> conversations = controller.conversations;
-        final List<Conversation> visible = conversations
+        // 顺序由排序模式决定（最近更新 / 自由排列），见 utils/conversation_sort.dart。
+        // 置顶不参与排序：三种模式都按时间或槽位排，pinned 只在列表项上显示图钉。
+        final List<Conversation> visible = controller.sortedConversations
             .where((Conversation c) => c.archived == showArchived)
             .toList();
-        // 置顶会话排在前面，其余保持原有相对顺序。
-        visible.sort((Conversation a, Conversation b) {
-          if (a.pinned != b.pinned) {
-            return a.pinned ? -1 : 1;
-          }
-          return 0;
-        });
+        final bool sortable =
+            controller.settings.conversationSortMode ==
+            ConversationSortMode.manual;
 
         if (visible.isEmpty) {
           // 空态统一走共享组件（审计 3.5「空态三套实现」）。
@@ -63,6 +61,28 @@ class ConversationListBody extends StatelessWidget {
             actionLabel: showArchived ? null : '新建会话',
             actionIcon: showArchived ? null : Icons.add,
             onAction: showArchived ? null : onCreateConversation,
+          );
+        }
+
+        // 拖拽只在「自由排列」下可用：在「最近更新」里拖动没有意义（下一次排序
+        // 就会按时间把它排回去），所以直接不给拖拽手势，而不是让它拖了却没效果。
+        // 槽位顺序不会因为切模式而丢失，切回自由排列仍按上次拖出来的顺序显示。
+        Widget itemAt(BuildContext context, int index) {
+          final Conversation conversation = visible[index];
+          return _ConversationItem(
+            key: ValueKey<String>(conversation.id),
+            controller: controller,
+            conversation: conversation,
+            draggable: sortable,
+            dragIndex: index,
+          );
+        }
+
+        if (!sortable) {
+          return ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: visible.length,
+            itemBuilder: itemAt,
           );
         }
 
@@ -83,14 +103,7 @@ class ConversationListBody extends StatelessWidget {
               reordered.map((Conversation c) => c.id).toList(),
             );
           },
-          itemBuilder: (BuildContext context, int index) {
-            final Conversation conversation = visible[index];
-            return _ConversationItem(
-              key: ValueKey<String>(conversation.id),
-              controller: controller,
-              conversation: conversation,
-            );
-          },
+          itemBuilder: itemAt,
         );
       },
     );
@@ -102,10 +115,19 @@ class _ConversationItem extends StatelessWidget {
     super.key,
     required this.controller,
     required this.conversation,
+    required this.draggable,
+    required this.dragIndex,
   });
 
   final AppController controller;
   final Conversation conversation;
+
+  /// 只有「自由排列」模式给拖拽手柄；其它模式连手柄都不显示。
+  final bool draggable;
+
+  /// 在 [ReorderableListView] 里的下标。之前这里是写死的 0，等于全靠
+  /// 列表「只拖动第一项」的巧合工作，换到别的行就拖错。
+  final int dragIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -169,11 +191,13 @@ class _ConversationItem extends StatelessWidget {
                   size: 18, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 8),
             ],
-            ReorderableDragStartListener(
-              index: conversation.archived ? -1 : 0,
-              child: const Icon(Icons.drag_handle),
-            ),
-            const SizedBox(width: 8),
+            if (draggable) ...<Widget>[
+              ReorderableDragStartListener(
+                index: dragIndex,
+                child: const Icon(Icons.drag_handle),
+              ),
+              const SizedBox(width: 8),
+            ],
             rowActionMenu(
               tooltip: '更多操作',
               child: const Icon(Icons.more_vert),
