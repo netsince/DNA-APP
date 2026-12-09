@@ -137,6 +137,12 @@ mixin ChatStreamHandlers on ChatStateMixin {
       finalText = message.text;
     }
 
+    // 思考跟正文一起落库（点 6）。不这么做的话：正文被判成思考的那条消息，
+    // 气泡是空的、思考只在内存里 —— 用户一离开聊天页，这段文字就彻底没了。
+    // 落库之后至少还能点开看、能复制出来。
+    final String finalThought =
+        _thoughtsByMessageId[assistantId]?.text.trim() ?? '';
+
     // 群聊输出防线:模型受历史「名字：台词」格式影响,输出可能自带名字前缀。
     // 入库/上屏前剥掉自己的那一层——既保证 UI 干净,也掐断下一轮
     // 「名字：名字：」滚雪球的源头(串角色问题的放大器)。
@@ -144,7 +150,7 @@ mixin ChatStreamHandlers on ChatStateMixin {
         ? widget.controller.getTaById(message.speakerTaId ?? '')?.name
         : null;
     finalText = ChatMessageBuilder.stripOwnSpeakerPrefix(finalText, ownSpeakerName);
-    message = message.copyWith(text: finalText);
+    message = message.copyWith(text: finalText, thought: finalThought);
 
     if (stoppedByUser) {
       setState(() => _sending = false);
@@ -176,18 +182,24 @@ mixin ChatStreamHandlers on ChatStateMixin {
   }
 
   /// 把流式生成中已产出的部分内容持久化(页面退出/中断场景)。
-  /// 内容为空时保持占位气泡原样,不产生多余写盘。
+  /// 正文与思考都为空时保持占位气泡原样,不产生多余写盘。
   Future<void> _persistPartialAssistantMessage(
     ConversationMessage partial,
     String assistantId,
   ) async {
-    if (partial.text.trim().isEmpty) {
+    final String thought =
+        _thoughtsByMessageId[assistantId]?.text.trim() ?? '';
+    final ConversationMessage snapshot =
+        partial.copyWith(thought: thought);
+    // 正文空但思考有货也要写：那正是「整段回答被算进思考」的场景，
+    // 这里不写就等于把用户这段文字直接扔掉。
+    if (snapshot.text.trim().isEmpty && thought.isEmpty) {
       return;
     }
     _conversation = _conversation.copyWith(
       messages: <ConversationMessage>[
         ..._conversation.messages.where((ConversationMessage m) => m.id != assistantId),
-        partial,
+        snapshot,
       ],
     );
     await widget.controller.upsertConversation(_conversation);

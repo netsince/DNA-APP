@@ -189,6 +189,7 @@ class ConversationMessage {
     this.anchorMessageId,
     this.speakerTaId,
     this.attachments = const <MessageAttachment>[],
+    this.thought = '',
   });
 
   final String id;
@@ -206,10 +207,20 @@ class ConversationMessage {
   /// 本条消息携带的附件（旧数据为空列表）。
   final List<MessageAttachment> attachments;
 
+  /// 生成这条消息时的思考过程（旧数据为空串）。
+  ///
+  /// **只用于「查看思考」，绝不进请求上下文**：组装 payload 时只读 [text]，
+  /// 正文也已由 `stripThoughtTags` 剥过标签，所以思考不会被当成上文喂回去。
+  ///
+  /// 之前它只存在内存里（离开聊天页即丢），于是「正文被误判成思考」那条消息
+  /// 会变成一条永久空白的气泡——文本两头都没了。落库之后至少还能点开、能复制。
+  final String thought;
+
   ConversationMessage copyWith({
     String? text,
     String? speakerTaId,
     List<MessageAttachment>? attachments,
+    String? thought,
   }) {
     return ConversationMessage(
       id: id,
@@ -221,6 +232,7 @@ class ConversationMessage {
       anchorMessageId: anchorMessageId,
       speakerTaId: speakerTaId ?? this.speakerTaId,
       attachments: attachments ?? this.attachments,
+      thought: thought ?? this.thought,
     );
   }
 
@@ -234,6 +246,8 @@ class ConversationMessage {
       'summaryId': summaryId,
       'anchorMessageId': anchorMessageId,
       'speakerTaId': speakerTaId,
+      // 空串不写键：绝大多数消息没有思考，没必要给每一条都塞一个空字段。
+      if (thought.isNotEmpty) 'thought': thought,
       if (attachments.isNotEmpty)
         'attachments': <Map<String, dynamic>>[
           for (final MessageAttachment a in attachments) a.toJson(),
@@ -252,6 +266,7 @@ class ConversationMessage {
       anchorMessageId: json['anchorMessageId'] as String?,
       speakerTaId: json['speakerTaId'] as String?,
       attachments: parseAttachments(json['attachments']),
+      thought: (json['thought'] as String?) ?? '',
     );
   }
 }
