@@ -44,8 +44,10 @@ void main() {
 
   group('A2:标签跨 chunk 撕裂(holdback)', () {
     test('开标签被切断:<thi | nk>', () {
-      final state = feed(<String>['前文<thi', 'nk>秘密</think>答案']);
-      expect(state.visible, '前文答案',
+      // 标签必须贴在开头才算思考块（见「思考标签的位置判据」），
+      // 这里只测「被切开」这件事本身。
+      final state = feed(<String>['<thi', 'nk>秘密</think>答案']);
+      expect(state.visible, '答案',
           reason: '半截 <thi 不得泄漏进可见正文');
       expect(state.thought, '秘密');
     });
@@ -68,8 +70,8 @@ void main() {
     });
 
     test('大小写混合的撕裂标签同样处理(findTag 口径为大小写不敏感)', () {
-      final state = feed(<String>['text<THIN', 'K>inner</THINK>out']);
-      expect(state.visible, 'textout');
+      final state = feed(<String>['<THIN', 'K>inner</THINK>out']);
+      expect(state.visible, 'out');
       expect(state.thought, 'inner');
     });
 
@@ -101,8 +103,73 @@ void main() {
       expect(stripThoughtTags('<think>a</think>b<thought>c</thought>d'), 'bd');
     });
 
-    test('未闭合标签丢弃其后内容(历史行为保持)', () {
-      expect(stripThoughtTags('ok<think>hidden'), 'ok');
+    test('正文中间提到的标签原样保留(不再吞后文)', () {
+      // 判据是「第一个开标签是否贴着开头」。贴在开头的才算思考块；
+      // 出现在句子中间的只能是正文里写出来的标签字面量。
+      expect(stripThoughtTags('ok<think>hidden'), 'ok<think>hidden');
+    });
+
+    test('贴着开头的未闭合标签仍然整段丢弃(历史行为保持)', () {
+      expect(stripThoughtTags('<think>hidden'), '');
+    });
+
+    test('只有开头空白时仍按思考块处理', () {
+      expect(stripThoughtTags('\n\n<think>a</think>正文'), '\n\n正文');
+    });
+  });
+
+  group('思考标签的位置判据', () {
+    test('正文提到 <analysis> 不再吞掉后文', () {
+      final state = feed(<String>['我会用<analysis>标签来组织段落。']);
+      expect(state.visible, '我会用<analysis>标签来组织段落。');
+      expect(state.thought, '');
+    });
+
+    test('分块把标签切在半句之后，同样不误判', () {
+      // 第一个 chunk 只有正文，第二个 chunk 才出现标签 —— 这正是旧逻辑
+      // 会误吞的场景：正文已经开始了，标签就不可能是思考块的开始。
+      final state = feed(<String>['我会用', '<analysis>标签组织']);
+      expect(state.visible, '我会用<analysis>标签组织');
+      expect(state.thought, '');
+    });
+
+    test('一旦判定不是思考块，后续标签也全部当正文', () {
+      final state = feed(<String>['正文<thought>', '后面的字']);
+      expect(state.visible, '正文<thought>后面的字');
+      expect(state.thought, '');
+    });
+
+    test('贴着开头的 <thought> 仍然是思考块', () {
+      final state = feed(<String>['<thought>想', '一想</thought>你好']);
+      expect(state.visible, '你好');
+      expect(state.thought, '想一想');
+    });
+
+    test('多段思考：第一个块在开头，后续块照旧解析', () {
+      final state = feed(<String>[
+        '<thought>一</thought>正文',
+        '<thought>二</thought>尾',
+      ]);
+      expect(state.visible, '正文尾');
+      expect(state.thought, '一二');
+    });
+  });
+
+  group('<thinking> 长标签(早先漏认，整对泄漏进正文)', () {
+    test('闭合的 <thinking> 被识别为思考块', () {
+      final state = feed(<String>['<thinking>想一想。</thinking>你好']);
+      expect(state.visible, '你好');
+      expect(state.thought, '想一想。');
+    });
+
+    test('被切开的 <thinking> 不漏标签字符', () {
+      final state = feed(<String>['<thin', 'king>想一', '想。</thinking>你好']);
+      expect(state.visible, '你好');
+      expect(state.thought, '想一想。');
+    });
+
+    test('stripThoughtTags 同样认 <thinking>', () {
+      expect(stripThoughtTags('<thinking>a</thinking>正文'), '正文');
     });
   });
 }
