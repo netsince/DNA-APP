@@ -81,7 +81,8 @@ class WorldStore {
     final World moved = updated.removeAt(oldIndex);
     updated.insert(newIndex, moved);
     _items = updated;
-    await _hive.saveWorlds(_items);
+    // 只重写顺序：记录没变，别把整份世界卡重新编码写一遍。
+    await _hive.saveWorldOrder(_items.map((World w) => w.id).toList());
     _onChanged();
   }
 

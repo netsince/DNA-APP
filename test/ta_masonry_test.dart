@@ -39,6 +39,9 @@ class _FakeHive extends HiveService {
   Future<void> upsertTa(TA ta) async {}
   @override
   Future<void> saveTas(List<TA> tas) async {}
+  // 拖拽排序只重写顺序表，不走整表保存；测试环境没有 Hive，必须一起桩掉。
+  @override
+  Future<void> saveTaOrder(List<String> orderedIds) async {}
 }
 
 TA _ta(
