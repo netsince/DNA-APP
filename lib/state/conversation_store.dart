@@ -281,7 +281,14 @@ class ConversationStore {
       cursor += 1;
     }
     _singles = updated;
-    await _hive.saveConversations(_singles);
+    // 只重写顺序表：拖拽没有改任何一条记录的内容。旧实现是整表 clear + 重新编码
+    // 全部会话，会话攒到上千条时拖一下就重写几 MB。
+    await _hive.saveConversationOrder(
+      <String>[
+        ..._singles.map((Conversation c) => c.id),
+        ..._groups.map((Conversation c) => c.id),
+      ],
+    );
     _onChanged();
   }
 
