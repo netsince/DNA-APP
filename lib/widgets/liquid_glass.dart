@@ -67,14 +67,18 @@ class LiquidGlass extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final bool dark = theme.brightness == Brightness.dark;
     final double k = dark ? intensity : intensity * 0.62;
+    // 质感重定义模糊：调用点没显式给 blur 时，用当前质感的建议半径。
+    final double effBlur =
+        blur > 0 ? blur : GlassQualityStore.instance.blurSigma;
 
     Widget content = Padding(padding: padding, child: child);
     content = CustomPaint(
       painter: _LiquidGlassPainter(
         borderRadius: borderRadius,
         fill: fill ??
-            theme.colorScheme.surfaceContainerHigh
-                .withValues(alpha: dark ? 0.55 : 0.72),
+            theme.colorScheme.surfaceContainerHigh.withValues(
+              alpha: GlassQualityStore.instance.alphaOf(dark ? 0.55 : 0.72),
+            ),
         tint: tint ?? theme.colorScheme.primary,
         intensity: k,
         lightAngle: lightAngleOverride ?? (lightFromTopLeft ? -2.15 : 0.99),
@@ -85,9 +89,9 @@ class LiquidGlass extends StatelessWidget {
 
     content = ClipRRect(
       borderRadius: borderRadius,
-      child: blur > 0
+      child: effBlur > 0
           ? BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              filter: ui.ImageFilter.blur(sigmaX: effBlur, sigmaY: effBlur),
               child: content,
             )
           : content,
