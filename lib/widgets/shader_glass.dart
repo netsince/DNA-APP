@@ -127,7 +127,8 @@ class _ShaderGlassState extends State<ShaderGlass> {
           origin: _origin,
           borderRadius: widget.borderRadius,
           tint: widget.tint,
-          tintAlpha: widget.tintAlpha,
+          tintAlpha: widget.tintAlpha *
+              GlassQualityStore.instance.texture.alphaScale,
           bevel: widget.bevel,
           amount: widget.amount,
           dispersion: widget.dispersion,

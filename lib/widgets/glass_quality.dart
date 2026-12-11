@@ -35,6 +35,39 @@ enum GlassQuality {
   }
 }
 
+/// 玻璃质感：不改变渲染路径，只调「底色浓淡 + 模糊」两项。
+///
+/// [GlassQuality] 回答「用什么方式画」（shader / 几何 / 平底），
+/// [GlassTexture] 回答「画得多透」——两者正交，可自由组合。
+enum GlassTexture {
+  clear('clear', '高透', 0.66, 0.0),
+  standard('standard', '标准', 1.0, 8.0),
+  frosted('frosted', '磨砂', 1.83, 14.0),
+  off('off', '关闭', 0.0, 0.0);
+
+  const GlassTexture(this.key, this.label, this.alphaScale, this.blurSigma);
+
+  /// 持久化键（同样不用 `.name`，避免重命名破存档）。
+  final String key;
+
+  /// 本地化文案。
+  final String label;
+
+  /// 底色 alpha 的倍率：<1 更透，>1 更实。
+  final double alphaScale;
+
+  /// 建议的 `BackdropFilter` 模糊半径（0 = 不模糊）。
+  final double blurSigma;
+
+  static GlassTexture? fromKey(String? raw) {
+    if (raw == null) return null;
+    for (final GlassTexture t in values) {
+      if (t.key == raw) return t;
+    }
+    return null;
+  }
+}
+
 /// 画质开关的本地存储 + 通知。默认「高」，渲染失败时自动回退到「中」。
 class GlassQualityStore extends ChangeNotifier {
   GlassQualityStore._();
@@ -45,6 +78,22 @@ class GlassQualityStore extends ChangeNotifier {
 
   GlassQuality _value = GlassQuality.high;
   GlassQuality get value => _value;
+
+  static const String textureKey = 'glass_texture';
+
+  GlassTexture _texture = GlassTexture.standard;
+
+  /// 当前玻璃质感。
+  GlassTexture get texture => _texture;
+
+  /// 供 `BackdropFilter` 用的模糊半径；调用点 `blur = 0` 时可回落到这里。
+  double get blurSigma => _texture.blurSigma;
+
+  /// 把设计稿里的底色 alpha 换算成当前质感下的 alpha。
+  /// 「关闭」质感直接返回 1.0（不透明），由调用点自行决定是否走纯色。
+  double alphaOf(double base) => _texture == GlassTexture.off
+      ? 1.0
+      : (base * _texture.alphaScale).clamp(0.0, 1.0);
 
   /// shader 是否可用（加载失败/后端不支持时为 false，此时自动用几何版）。
   bool shaderAvailable = true;
@@ -63,6 +112,10 @@ class GlassQualityStore extends ChangeNotifier {
         prefs.getString(prefsKey),
       );
       if (stored != null) _value = stored;
+      final GlassTexture? storedTexture = GlassTexture.fromKey(
+        prefs.getString(textureKey),
+      );
+      if (storedTexture != null) _texture = storedTexture;
     } catch (_) {}
     notifyListeners();
   }
@@ -74,6 +127,16 @@ class GlassQualityStore extends ChangeNotifier {
     try {
       final SharedPreferences prefs = await SharedPrefs.instance;
       await prefs.setString(prefsKey, q.key);
+    } catch (_) {}
+  }
+
+  Future<void> setTexture(GlassTexture t) async {
+    if (_texture == t) return;
+    _texture = t;
+    notifyListeners();
+    try {
+      final SharedPreferences prefs = await SharedPrefs.instance;
+      await prefs.setString(textureKey, t.key);
     } catch (_) {}
   }
 
