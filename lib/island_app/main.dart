@@ -9,6 +9,7 @@ import 'package:dna/services/shared_prefs.dart';
 import 'package:dna/island_app/shutdown_page.dart';
 import 'package:dna/island_app/site_config.dart';
 import 'package:dna/theme/app_dimensions.dart';
+import 'package:dna/theme/app_localizations.dart';
 import 'package:dna/theme/tokens.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
 
@@ -179,6 +180,9 @@ class _MyAppState extends State<MyApp> {
 
         return MaterialApp(
           title: site.siteName,
+          // 岛内自己带 MaterialApp：同样要声明，否则岛里的长按菜单又是英文。
+          localizationsDelegates: kLocalizationsDelegates,
+          supportedLocales: kSupportedLocales,
           themeMode: _settings.themeMode,
           theme: _buildTheme(seed, Brightness.light),
           darkTheme: _buildTheme(seed, Brightness.dark),
