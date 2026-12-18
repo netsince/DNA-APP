@@ -89,7 +89,8 @@ class TaStore {
     final TA moved = updated.removeAt(oldIndex);
     updated.insert(newIndex, moved);
     _items = updated;
-    await _hive.saveTas(_items);
+    // 只重写顺序：记录没变，别把整份角色卡重新编码写一遍。
+    await _hive.saveTaOrder(_items.map((TA ta) => ta.id).toList());
     _onChanged();
   }
 
