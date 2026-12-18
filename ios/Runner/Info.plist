@@ -4,6 +4,12 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<!-- 让「文件」App 能看到本应用的 Documents 目录：每日自动备份就写在那里，
+	     不开这两项的话备份在沙盒里，用户永远翻不到。 -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>Duet Nurturing Ally</string>
 	<key>CFBundleExecutable</key>
