@@ -18,6 +18,7 @@ import '../models/quick_reply.dart';
 import '../models/ta.dart';
 import '../models/user_identity.dart';
 import '../models/world.dart';
+import '../utils/conversation_sort.dart';
 import '../utils/message_processor.dart';
 import '../utils/platform_capabilities.dart';
 import '../services/attachment_storage.dart';
@@ -339,6 +340,7 @@ class AppController extends ChangeNotifier {
       _hiveService.getIdentities(),
       _hiveService.getWorlds(),
       _hiveService.getConversations(),
+      _hiveService.getConversationManualOrder(),
     ]);
     _taStore.replaceAll(loaded[0] as List<TA>);
     _identityStore.replaceAll(loaded[1] as List<UserIdentity>);
@@ -347,7 +349,11 @@ class AppController extends ChangeNotifier {
     _convStore.replaceAll(
       singles: allConversations.where((c) => !c.isGroup).toList(),
       groups: allConversations.where((c) => c.isGroup).toList(),
+      manualOrder: loaded[4] as List<String>,
     );
+    // 规范化槽位表：老数据的 id 没进过表、导出导入也可能带进重复 id。
+    // 这里补一份落盘，之后拖拽和显示读到的就是同一份了。
+    await _convStore.syncManualOrder();
     _notify(AppChange.all);
   }
 
@@ -827,6 +833,29 @@ class AppController extends ChangeNotifier {
 
   Future<void> reorderConversationSubset(List<String> orderedIds) =>
       _convStore.reorderSubset(orderedIds);
+
+  /// 「自由排列」当前生效的槽位顺序（单聊 + 群聊的 id）。
+  List<String> get conversationManualOrder => _convStore.manualOrder;
+
+  /// 按当前排序模式排好的会话列表。**界面显示顺序只认这个**，不要再直接拿
+  /// [conversations] 去渲染 —— 那个是存储顺序，跟显示顺序是两回事。
+  List<Conversation> get sortedConversations => sortConversations(
+    _convStore.items,
+    mode: _settings.conversationSortMode,
+    manualOrder: _convStore.manualOrder,
+  );
+
+  List<Conversation> get sortedGroupConversations => sortConversations(
+    _convStore.groups,
+    mode: _settings.conversationSortMode,
+    manualOrder: _convStore.manualOrder,
+  );
+
+  /// 切换会话列表排序。槽位顺序不动 —— 切走再切回来，自由排列还是原样。
+  Future<void> setConversationSortMode(ConversationSortMode mode) async {
+    if (_settings.conversationSortMode == mode) return;
+    await _settingsStore.patch(kConversationSortModeKey, mode.name);
+  }
 
   Future<void> deleteTa(String id) async {
     await _taStore.delete(id);

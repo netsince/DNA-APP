@@ -92,6 +92,7 @@ const Map<String, PrefSpec> kPrefSpecs = <String, PrefSpec>{
   'showTokenDashboard': PrefSpec('show_token_dashboard', SettingsValueKind.boolean),
   'showUploadButton': PrefSpec('show_upload_button', SettingsValueKind.boolean),
   'simpleModelMode': PrefSpec('simple_model_mode', SettingsValueKind.boolean),
+  'conversationSortMode': PrefSpec('conversation_sort_mode', SettingsValueKind.text),
   'snackDurationMs': PrefSpec('snack_duration_ms', SettingsValueKind.integer),
   'splashAnimation': PrefSpec('splash_animation', SettingsValueKind.text),
   'summaryTurnInterval': PrefSpec('summary_turn_interval', SettingsValueKind.integer),

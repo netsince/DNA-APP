@@ -62,6 +62,14 @@ class HiveService {
   static const String _orderIdentities = '$_orderPrefix$_identitiesBox';
   static const String _orderConversations = '$_orderPrefix$_conversationsBox';
 
+  /// 「自由排列」的槽位顺序（**另一回事**，别和上面的显示顺序表混淆）。
+  ///
+  /// `order.<box>` 决定「记录从库里读出来是什么顺序」，是**存储层**的事；
+  /// 这一张存的是用户在「自由排列」模式下拖出来的槽位，是**视图层**的事。
+  /// 分开是刻意的：切到「最近更新」时槽位原样保留，切回来还是那个顺序。
+  static const String _conversationOrderBox = 'conversation_order';
+  static const String _conversationOrderKey = 'manual';
+
   /// 迁移只跑一次；并发调用共用同一个 Future，避免两个写入口同时迁移。
   Future<void>? _migrated;
 
@@ -409,6 +417,26 @@ class HiveService {
         id: id,
       );
 
+  /// 读「自由排列」的槽位顺序。没有记录（首次升级、清空数据后）返回空表。
+  Future<List<String>> getConversationManualOrder() async {
+    final box = await Hive.openBox<String>(_conversationOrderBox);
+    final String? raw = box.get(_conversationOrderKey);
+    if (raw == null || raw.isEmpty) return <String>[];
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>[];
+      return decoded.whereType<String>().toList();
+    } catch (_) {
+      // 外部工具写坏了就当没有：排序会退回「按 createdAt 追加」，不会丢会话。
+      return <String>[];
+    }
+  }
+
+  Future<void> saveConversationManualOrder(List<String> order) async {
+    final box = await Hive.openBox<String>(_conversationOrderBox);
+    await box.put(_conversationOrderKey, jsonEncode(order));
+  }
+
   Future<void> clearAll() async {
     await Hive.deleteBoxFromDisk(_tasBox);
     await Hive.deleteBoxFromDisk(_identitiesBox);
@@ -416,6 +444,7 @@ class HiveService {
     await Hive.deleteBoxFromDisk(_conversationsBox);
     await Hive.deleteBoxFromDisk(_settingsBox);
     await Hive.deleteBoxFromDisk(_orderBox);
+    await Hive.deleteBoxFromDisk(_conversationOrderBox);
     // 迁移标记必须一起清：否则下次启动会以为「已经迁过」，而导出回来的旧备份
     // 还是下标键，会被当成 id 键读，读出重复记录。
     await Hive.deleteBoxFromDisk(_metaBox);

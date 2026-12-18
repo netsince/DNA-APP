@@ -47,6 +47,10 @@ class _SeededHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 
   // 写盘也走假实现：真实现会去 openBox，测试环境没有 Hive 初始化。
   @override

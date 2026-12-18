@@ -18,6 +18,8 @@ class Conversation {
     this.identityId,
     this.pinned = false,
     this.bgmAnimated = false,
+    this.createdAt = 0,
+    this.updatedAt = 0,
   });
 
   final String id;
@@ -44,6 +46,14 @@ class Conversation {
   /// false = 暂停，仅显示第一帧（默认）；true = 继续播放动画。
   final bool bgmAnimated;
 
+  /// 创建时间（毫秒）。自由排列的追加依据，也是「没有消息时」的排序兜底。
+  /// 老数据为 0，由 [fromJson] 用最早的消息时间回填。
+  final int createdAt;
+
+  /// 最近活动时间（毫秒）—— **只跟随消息变动**，打开会话不刷新。
+  /// 「最近更新」两种排序都用它。老数据同样由 [fromJson] 回填。
+  final int updatedAt;
+
   Conversation copyWith({
     String? taId,
     String? worldId,
@@ -60,6 +70,8 @@ class Conversation {
     String? identityId,
     bool? pinned,
     bool? bgmAnimated,
+    int? createdAt,
+    int? updatedAt,
   }) {
     return Conversation(
       id: id,
@@ -78,6 +90,8 @@ class Conversation {
       identityId: identityId ?? this.identityId,
       pinned: pinned ?? this.pinned,
       bgmAnimated: bgmAnimated ?? this.bgmAnimated,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -99,8 +113,13 @@ class Conversation {
       'identityId': identityId,
       'pinned': pinned,
       'bgmAnimated': bgmAnimated,
+      'createdAt': createdAt,
+      'updatedAt': updatedAt,
     };
   }
+
+  static int _asMillis(Object? raw) =>
+      raw is int ? raw : (raw is num ? raw.toInt() : 0);
 
   static Conversation fromJson(Map<String, dynamic> json) {
     final List<dynamic>? raw = json['messages'] as List<dynamic>?;
@@ -119,6 +138,13 @@ class Conversation {
     final String activeTaId = (rawActive != null && rawActive.isNotEmpty)
         ? rawActive
         : (memberTaIds.isNotEmpty ? memberTaIds.first : taId);
+    final int rawCreatedAt = _asMillis(json['createdAt']);
+    final int rawUpdatedAt = _asMillis(json['updatedAt']);
+    final List<int> legacy = (rawCreatedAt > 0 && rawUpdatedAt > 0)
+        ? const <int>[0, 0]
+        : _legacyTimestamps(raw);
+    final int createdAt = rawCreatedAt > 0 ? rawCreatedAt : legacy[0];
+    final int updatedAt = rawUpdatedAt > 0 ? rawUpdatedAt : legacy[1];
     return Conversation(
       id: json['id'] as String,
       taId: taId,
@@ -146,7 +172,40 @@ class Conversation {
       identityId: json['identityId'] as String?,
       pinned: (json['pinned'] as bool?) ?? false,
       bgmAnimated: (json['bgmAnimated'] as bool?) ?? false,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
     );
+  }
+
+  /// 老数据的两个时间戳回填。
+  ///
+  /// 加这两个字段之前，会话记录里只有一个数组顺序。读老数据时用「最后一条消息的
+  /// 时间」当 [updatedAt]、「最早一条消息的时间」当 [createdAt]；一条消息都没有
+  /// 的空会话两个都用 0，排序时按原数组下标兜底（见 `sortConversations`）。
+  ///
+  /// **为什么不按 JSON 的 id 顺序反推时间**：Hive 里 id 是按 upsert 追加的，看起来
+  /// 像时间序，但用户拖拽排序（`reorderSubset`）会整表重写，追加序早就被打乱了。
+  /// 用消息时间至少是真的，不会把一个老会话排到刚建的新会话前面。
+  static List<int> _legacyTimestamps(List<dynamic>? rawMessages) {
+    if (rawMessages == null || rawMessages.isEmpty) return <int>[0, 0];
+    int minTs = 0;
+    int maxTs = 0;
+    bool seen = false;
+    for (final Map<String, dynamic> m in rawMessages.whereType<Map<String, dynamic>>()) {
+      final Object? raw = m['timestamp'];
+      final int ts = raw is int ? raw : (raw is num ? raw.toInt() : 0);
+      if (ts <= 0) continue;
+      if (!seen) {
+        minTs = ts;
+        maxTs = ts;
+        seen = true;
+        continue;
+      }
+      if (ts < minTs) minTs = ts;
+      if (ts > maxTs) maxTs = ts;
+    }
+    if (!seen) return <int>[0, 0];
+    return <int>[minTs, maxTs];
   }
 }
 

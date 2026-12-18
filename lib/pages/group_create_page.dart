@@ -88,6 +88,9 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
       groupPrompt: _draft.text('prompt'),
       memberTaIds: memberIds,
       activeTaId: memberIds.first,
+      // 与新建单聊同一口径：建出来就得有时间，排序不靠「在列表里排第几」。
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await widget.controller.upsertGroupConversation(conversation);
     if (!mounted) {

@@ -41,5 +41,9 @@ Conversation? buildForkConversation(
     groupPrompt: source.groupPrompt,
     memberTaIds: source.memberTaIds,
     activeTaId: source.activeTaId,
+    // 分叉是一条新会话：创建时间取现在，活动时间沿用源（内容就是源那段）。
+    createdAt: DateTime.now().millisecondsSinceEpoch,
+    updatedAt:
+        source.updatedAt > 0 ? source.updatedAt : DateTime.now().millisecondsSinceEpoch,
   );
 }

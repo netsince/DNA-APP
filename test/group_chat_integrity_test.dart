@@ -44,6 +44,10 @@ class _RecordingHive extends HiveService {
 
   @override
   Future<List<Conversation>> getConversations() async => conversations;
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 
   @override
   Future<void> upsertConversation(Conversation conversation) async {

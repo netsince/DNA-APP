@@ -130,8 +130,8 @@ class PresetReleaseService {
                 groupPrompt: '',
                 memberTaIds: const <String>[],
                 activeTaId: ta.id,
-                // 会话没有时间戳字段：首页只按「置顶 + 存储顺序」排，
-                // 这条是首启第一条，自然在最上面。
+                createdAt: DateTime.now().millisecondsSinceEpoch,
+                updatedAt: DateTime.now().millisecondsSinceEpoch,
               ),
             );
             conversations++;

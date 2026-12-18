@@ -624,6 +624,8 @@ class _TaShowcasePageState extends State<TaShowcasePage>
       groupPrompt: '',
       memberTaIds: <String>[ta.id],
       activeTaId: ta.id,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await widget.controller.upsertConversation(conversation);
     if (!context.mounted) {

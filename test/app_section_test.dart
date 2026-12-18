@@ -79,6 +79,10 @@ class FakeHiveService extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
+  @override
+  Future<List<String>> getConversationManualOrder() async => <String>[];
+  @override
+  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 /// FitText 是 Text 子类且内部再包一层 Text,谓词须排除 FitText

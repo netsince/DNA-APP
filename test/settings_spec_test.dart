@@ -358,6 +358,9 @@ SettingsValueKind _kindOfValue(Object value) {
   if (value is int) return SettingsValueKind.integer;
   if (value is double) return SettingsValueKind.decimal;
   if (value is String) return SettingsValueKind.text;
+  // 枚举按名字存成了字符串（conversationSortMode 就是这样），
+  // 它的存储类型必须是 text，否则 applySettingsPatch 写不进去。
+  if (value is Enum) return SettingsValueKind.text;
   throw StateError('无法判型的值：${value.runtimeType}');
 }
 
