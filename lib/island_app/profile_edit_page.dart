@@ -1,14 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
-import '../theme/tokens.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/widgets/avatar.dart';
-import 'package:dna/widgets/card_crop_page.dart';
-import 'package:dna/utils/error_display.dart';
+import 'package:dna/island_app/widgets/card_crop_page.dart';
 
 /// 个人资料编辑页：昵称 / 简介 / 所在地 / 网站 / 生日 / 点赞通知开关 + 头像上传/移除。
 class ProfileEditPage extends StatefulWidget {
@@ -103,9 +100,9 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
         _croppedAvatar = cropped;
         _removeAvatar = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _snack('选择头像失败：${describeError(e)}');
+      _snack('选择头像失败');
     }
   }
 
@@ -152,7 +149,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -174,7 +171,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
           : Form(
               key: _formKey,
               child: ListView(
-                padding: AppInsets.card,
+                padding: const EdgeInsets.all(16),
                 children: <Widget>[
                   _avatarSection(context),
                   const SizedBox(height: 20),
@@ -256,20 +253,13 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
           color: scheme.surfaceContainerHighest,
           shape: BoxShape.circle,
         ),
-        child: Icon(
-          Icons.person_off_outlined,
-          color: scheme.onSurfaceVariant,
-          size: 32,
-        ),
+        child: Icon(Icons.person_off_outlined,
+            color: scheme.onSurfaceVariant, size: 32),
       );
     } else if (_croppedAvatar != null) {
       preview = ClipOval(
-        child: Image.memory(
-          _croppedAvatar!,
-          width: 80,
-          height: 80,
-          fit: BoxFit.cover,
-        ),
+        child: Image.memory(_croppedAvatar!,
+            width: 80, height: 80, fit: BoxFit.cover),
       );
     } else if (_existingAvatar.isNotEmpty) {
       preview = Avatar(avatar: _existingAvatar, radius: 40);
@@ -323,12 +313,11 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   }
 
   Widget _label(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      text,
-      style: Theme.of(
-        context,
-      ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
-    ),
-  );
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text,
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(fontWeight: FontWeight.w500)),
+      );
 }

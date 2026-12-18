@@ -1,14 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:dna/island_app/card_detail_page.dart';
 import 'package:dna/island_app/server_config.dart';
-import 'package:dna/theme/app_dimensions.dart';
+import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/widgets/fade_in_image.dart';
-import 'package:dna/island_app/widgets/status_badge.dart';
-import 'package:dna/island_app/utils/count_format.dart';
 import 'package:dna/island_app/widgets/user_badge.dart';
-import 'package:dna/models/ta_gender.dart';
 import '../../theme/tokens.dart';
-import '../../widgets/app_surface.dart';
 
 /// 单张角色卡组件：封面 + 名称 + 作者 + 简介 + 观看/复制数。
 ///
@@ -27,7 +23,8 @@ class CardTile extends StatelessWidget {
   void _openDetail(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CardDetailPage(cardId: (card['id'] ?? '').toString()),
+        builder: (_) =>
+            CardDetailPage(cardId: (card['id'] ?? '').toString()),
       ),
     );
   }
@@ -55,6 +52,14 @@ class CardTile extends StatelessWidget {
 
   String _str(String key) => (card[key] ?? '').toString();
 
+  /// 观看/复制数格式化：≥1 万显示 x.x万，≥1 千显示 x.xk。
+  String _fmtCount(dynamic v) {
+    final n = v is num ? v.toDouble() : 0;
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}万';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return n.toStringAsFixed(0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -65,17 +70,13 @@ class CardTile extends StatelessWidget {
     final intro = _str('intro');
     final cover = _cover();
 
-    final metaStyle = theme.textTheme.bodySmall?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
+    final metaStyle = theme.textTheme.bodySmall
+        ?.copyWith(color: scheme.onSurfaceVariant);
 
-    return AppSurface(
-      radius: kRadiusMd,
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: InkWell(
-        onTap: onTap ?? () => _openDetail(context),
-        borderRadius: BorderRadius.circular(kRadiusMd),
-        child: Column(
+    return InkWell(
+      onTap: onTap ?? () => _openDetail(context),
+      borderRadius: BorderRadius.circular(kRadiusMd),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           ClipRRect(
@@ -95,17 +96,8 @@ class CardTile extends StatelessWidget {
                         )
                       : _placeholder(context),
                   // 置顶角标：作者把该卡置顶到了主页最前（字段来自 /api/v1 的 pinned）。
-                  // 压在封面上，所以给 emphasized（一圈前景色描边）保证边界。
                   if (card['pinned'] == true)
-                    const Positioned(
-                      top: 6,
-                      right: 6,
-                      child: StatusBadge(
-                        label: '置顶',
-                        tone: BadgeTone.info,
-                        emphasized: true,
-                      ),
-                    ),
+                    const Positioned(top: 6, right: 6, child: _PinBadge()),
                 ],
               ),
             ),
@@ -120,18 +112,13 @@ class CardTile extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w500),
                 ),
               ),
               if (gender.isNotEmpty) ...[
                 const SizedBox(width: 6),
-                // 服务端存的是 ID（历史中文值）；未知值原样显示，不丢数据。
-                StatusBadge(
-                  label: TaGender.labelOf(gender),
-                  tone: BadgeTone.positive,
-                ),
+                _GenderBadge(gender),
               ],
             ],
           ),
@@ -141,31 +128,23 @@ class CardTile extends StatelessWidget {
               intro,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: AppLineHeight.title,
-              ),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant, height: AppLineHeight.title),
             ),
           ],
           const SizedBox(height: 8),
           // 统计（观看/复制）与作者同一行，作者靠右。
           Row(
             children: <Widget>[
-              Icon(
-                Icons.visibility_outlined,
-                size: 14,
-                color: scheme.onSurfaceVariant,
-              ),
+              Icon(Icons.visibility_outlined,
+                  size: 14, color: scheme.onSurfaceVariant),
               const SizedBox(width: 3),
-              Text(formatCount(card['view_count']), style: metaStyle),
+              Text(_fmtCount(card['view_count']), style: metaStyle),
               const SizedBox(width: 12),
-              Icon(
-                Icons.content_copy,
-                size: 14,
-                color: scheme.onSurfaceVariant,
-              ),
+              Icon(Icons.content_copy,
+                  size: 14, color: scheme.onSurfaceVariant),
               const SizedBox(width: 3),
-              Text(formatCount(card['copy_count']), style: metaStyle),
+              Text(_fmtCount(card['copy_count']), style: metaStyle),
               const Spacer(),
               if (author.isNotEmpty)
                 Flexible(
@@ -180,7 +159,6 @@ class CardTile extends StatelessWidget {
             ],
           ),
         ],
-        ),
       ),
     );
   }
@@ -192,5 +170,51 @@ class CardTile extends StatelessWidget {
   }
 }
 
-// 小标签（置顶 / 性别）统一走 StatusBadge：只读指示、语义色调、无 ink。
-// 原来这里有两份各写一遍的私有实现（_PinBadge / _GenderBadge）。
+/// 「置顶」角标：覆盖在封面上，标识作者置顶的卡。
+class _PinBadge extends StatelessWidget {
+  const _PinBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '置顶',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: scheme.onInverseSurface,
+              fontWeight: FontWeight.w500,
+            ),
+      ),
+    );
+  }
+}
+
+/// 性别小徽标：紧凑的圆角标签，显示在名称右侧。
+class _GenderBadge extends StatelessWidget {
+  const _GenderBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: scheme.onPrimaryContainer,
+            ),
+      ),
+    );
+  }
+}

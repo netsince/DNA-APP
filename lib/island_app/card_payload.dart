@@ -1,9 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:dna/island_app/utils/attachment_intake.dart';
 
 import 'package:dna/models/dialogue_style.dart';
-import 'package:dna/models/prompt_strategy.dart';
 import 'package:dna/models/ta.dart';
 import 'package:dna/services/image_storage.dart';
 import 'package:dna/utils/id_utils.dart';
@@ -34,17 +32,12 @@ Map<String, dynamic> taToPublishPayload(
     'author_note_interval': ta.authorNoteInterval,
     'tags': List<String>.from(ta.tags),
     'dialogue_style': ta.dialogueStyle
-        .map(
-          (DialogueTurn d) => <String, String>{
-            'user': d.user,
-            'assistant': d.assistant,
-          },
-        )
+        .map((DialogueTurn d) => <String, String>{
+              'user': d.user,
+              'assistant': d.assistant,
+            })
         .toList(),
     'images': images,
-    // 提示词策略（角色卡那部分）。未设置时整个键都不发，服务端保持旧行为。
-    if (ta.strategyOverride != null && !ta.strategyOverride!.isEmpty)
-      'strategy': ta.strategyOverride!.toJson(),
   };
 }
 
@@ -54,7 +47,7 @@ Future<Map<String, String>> taImageDataUrls(TA ta) async {
   for (final MapEntry<String, String> e in ta.images.entries) {
     final Uint8List? bytes = await ImageStorage.instance.readBytes(e.value);
     if (bytes == null || bytes.isEmpty) continue;
-    out[e.key] = 'data:${mimeForFileName(e.value, fallback: 'image/jpeg')};base64,${base64Encode(bytes)}';
+    out[e.key] = 'data:${_mimeOf(e.value)};base64,${base64Encode(bytes)}';
   }
   return out;
 }
@@ -68,7 +61,7 @@ Future<TA> taFromCardDetail(Map<String, dynamic> detail) async {
   if (rawImages is Map) {
     for (final MapEntry<dynamic, dynamic> e in rawImages.entries) {
       final String dataUrl = (e.value ?? '').toString();
-      final Uint8List? bytes = decodeDataUrl(dataUrl);
+      final Uint8List? bytes = _decodeDataUrl(dataUrl);
       if (bytes == null) continue;
       final String slot = e.key.toString();
       images[slot] = await ImageStorage.instance.saveBytes(
@@ -100,8 +93,7 @@ Future<TA> taFromCardDetail(Map<String, dynamic> detail) async {
     persona: (detail['persona'] ?? '').toString(),
     intro: (detail['intro'] ?? '').toString(),
     opening: (detail['opening'] ?? '').toString(),
-    tags:
-        (detail['tags'] as List?)?.whereType<String>().toList() ??
+    tags: (detail['tags'] as List?)?.whereType<String>().toList() ??
         const <String>[],
     images: images,
     dialogueStyle: dialogue,
@@ -111,12 +103,15 @@ Future<TA> taFromCardDetail(Map<String, dynamic> detail) async {
     authorNoteInterval: detail['authorNoteInterval'] is num
         ? (detail['authorNoteInterval'] as num).toInt()
         : 0,
-    strategyOverride: StrategyDetails.fromJsonOrNull(
-      detail['strategy'] is Map
-          ? (detail['strategy'] as Map).cast<String, dynamic>()
-          : null,
-    ),
   );
+}
+
+String _mimeOf(String ref) {
+  final String lower = ref.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
 }
 
 String _extOfDataUrl(String url) {
@@ -126,3 +121,12 @@ String _extOfDataUrl(String url) {
   return 'jpg';
 }
 
+Uint8List? _decodeDataUrl(String url) {
+  final int comma = url.indexOf(',');
+  if (comma < 0) return null;
+  try {
+    return base64Decode(url.substring(comma + 1));
+  } catch (_) {
+    return null;
+  }
+}

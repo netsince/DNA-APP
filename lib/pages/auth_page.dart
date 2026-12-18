@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import 'package:dna/widgets/fit_text.dart';
 

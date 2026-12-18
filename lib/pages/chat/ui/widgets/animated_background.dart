@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../../services/image_storage.dart';
 
@@ -67,24 +67,37 @@ class _AnimatedBackgroundState extends State<AnimatedBackground> {
   Widget build(BuildContext context) {
     if (!_isGif) {
       // 静态立绘
-      return Image(image: widget.image, fit: BoxFit.cover);
+      return Image(
+        image: widget.image,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+      );
     }
     if (widget.animate) {
       // 播放 GIF 动画
-      return Image(image: widget.image, fit: BoxFit.cover);
+      return Image(
+        image: widget.image,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+      );
     }
     // 暂停：显示第一帧（静态）
     if (_firstFrame != null) {
       return RawImage(
         image: _firstFrame,
         fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
         width: double.infinity,
         height: double.infinity,
       );
     }
     // 首帧尚未解码：触发异步解码，期间回退为普通 Image 显示首帧
     _loadFirstFrame();
-    return Image(image: widget.image, fit: BoxFit.cover, frameBuilder: (context, child, frame, wasSync) {
+    return Image(
+        image: widget.image,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        frameBuilder: (context, child, frame, wasSync) {
       // 动画解码中：始终显示第 0 帧（首帧），避免跳动
       if (frame == null || frame == 0) {
         return child;

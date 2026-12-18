@@ -1,5 +1,3 @@
-import 'prompt_strategy.dart';
-
 class World {
   const World({
     required this.id,
@@ -9,8 +7,8 @@ class World {
     required this.tags,
     required this.forbiddenWords,
     required this.entries,
+    this.lore = '',
     this.archived = false,
-    this.strategyOverride,
   });
 
   final String id;
@@ -20,13 +18,14 @@ class World {
   final List<String> tags;
   final List<String> forbiddenWords;
   final List<WorldEntry> entries;
-  final bool archived;
 
-  /// 该世界的「叙事策略」覆盖（世界编辑页 → 叙事策略）。
+  /// 世界设定集：**每轮都注入**的常驻设定（势力、地理、时代、规则…）。
   ///
-  /// 只记录用户**显式设过**的项；null 或空表示完全跟随全局。
-  /// 合并顺序：角色卡 > 世界卡 > 全局。
-  final StrategyDetails? strategyOverride;
+  /// 与词条的区别：词条要关键词命中才进上下文，设定集永远在场。
+  /// 用它承载「这个世界本来是什么样」，而不是「提到某个名字才想起什么」。
+  final String lore;
+
+  final bool archived;
 
   World copyWith({
     String? id,
@@ -36,8 +35,8 @@ class World {
     List<String>? tags,
     List<String>? forbiddenWords,
     List<WorldEntry>? entries,
+    String? lore,
     bool? archived,
-    StrategyDetails? strategyOverride,
   }) {
     return World(
       id: id ?? this.id,
@@ -47,8 +46,8 @@ class World {
       tags: tags ?? this.tags,
       forbiddenWords: forbiddenWords ?? this.forbiddenWords,
       entries: entries ?? this.entries,
+      lore: lore ?? this.lore,
       archived: archived ?? this.archived,
-      strategyOverride: strategyOverride ?? this.strategyOverride,
     );
   }
 
@@ -61,9 +60,8 @@ class World {
       'tags': tags,
       'forbiddenWords': forbiddenWords,
       'entries': entries.map((WorldEntry entry) => entry.toJson()).toList(),
+      if (lore.trim().isNotEmpty) 'lore': lore,
       'archived': archived,
-      if (strategyOverride != null && !strategyOverride!.isEmpty)
-        'strategyOverride': strategyOverride!.toJson(),
     };
   }
 
@@ -83,12 +81,8 @@ class World {
               .map((Map entry) => WorldEntry.fromJson(entry.cast<String, dynamic>()))
               .toList() ??
           <WorldEntry>[],
+      lore: (json['lore'] as String?) ?? '',
       archived: (json['archived'] as bool?) ?? false,
-      strategyOverride: StrategyDetails.fromJsonOrNull(
-        json['strategyOverride'] is Map
-            ? (json['strategyOverride'] as Map).cast<String, dynamic>()
-            : null,
-      ),
     );
   }
 }
@@ -217,6 +211,7 @@ class WorldEntry {
     this.cooldownRounds = 0,
     this.delayRounds = 0,
     this.decorator,
+    this.alwaysOn = false,
   });
 
   final String id;
@@ -227,6 +222,9 @@ class WorldEntry {
   final String? age;
   final WorldPersonStatus? status;
   final WorldEntryRelation? relation;
+
+  /// 常驻：不靠关键词命中，每轮都注入（势力、地理、时代这类"一直都在"的设定）。
+  final bool alwaysOn;
 
   /// 附加激活关键词：除 [name] 外，命中任意一个也触发该词条。空表示不附加。
   final List<String> keys;
@@ -274,6 +272,7 @@ class WorldEntry {
     int? cooldownRounds,
     int? delayRounds,
     String? decorator,
+    bool? alwaysOn,
   }) {
     return WorldEntry(
       id: id ?? this.id,
@@ -293,6 +292,7 @@ class WorldEntry {
       cooldownRounds: cooldownRounds ?? this.cooldownRounds,
       delayRounds: delayRounds ?? this.delayRounds,
       decorator: decorator ?? this.decorator,
+      alwaysOn: alwaysOn ?? this.alwaysOn,
     );
   }
 
@@ -315,6 +315,7 @@ class WorldEntry {
       'cooldownRounds': cooldownRounds,
       'delayRounds': delayRounds,
       'decorator': decorator,
+      if (alwaysOn) 'alwaysOn': alwaysOn,
     };
   }
 
@@ -340,6 +341,7 @@ class WorldEntry {
       cooldownRounds: (json['cooldownRounds'] as int?) ?? 0,
       delayRounds: (json['delayRounds'] as int?) ?? 0,
       decorator: json['decorator'] as String?,
+      alwaysOn: (json['alwaysOn'] as bool?) ?? false,
     );
   }
 }

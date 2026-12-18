@@ -1,8 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import '../../../../widgets/glass_quality.dart';
+import 'package:flutter/material.dart';
 
 import '../../../../models/ta.dart';
-import 'package:dna/theme/tokens.dart';
-import 'package:dna/utils/action_table.dart';
+import '../../../../theme/tokens.dart';
 import 'package:dna/widgets/fit_text.dart';
 
 typedef SearchChanged = void Function(String value);
@@ -24,6 +24,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onNavigateMatch,
     required this.onToggleSearch,
     required this.onScrollToBottom,
+    required this.onOpenSettings,
     required this.onToggleBackground,
     required this.onToggleBgm,
     this.bgmEnabled = false,
@@ -36,16 +37,20 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.showTokenCounts,
     required this.onRangeSummary,
     required this.onForceSummary,
+  required this.onCompactContext,
     required this.onToggleTokens,
     required this.onManageSnapshots,
     required this.onExport,
+    required this.onExportMarkdown,
+    required this.onExportEpub,
+    required this.onOpenStoryTime,
+    required this.onIntroduceEvent,
+    required this.onOpenPins,
     this.backgroundMode = '',
     this.ta,
+    this.subtitle,
     this.titleOverride,
     this.transparentBackground = false,
-    this.showAppBarScrim = false,
-    this.immersiveHidden = false,
-    this.onToggleImmersive,
   });
 
   final bool searching;
@@ -56,6 +61,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final NavigateMatch onNavigateMatch;
   final ToggleSearch onToggleSearch;
   final ScrollToBottom onScrollToBottom;
+
+  /// 打开右侧「角色速调」抽屉（改人设 / 语音 / 思考）。
+  final VoidCallback onOpenSettings;
   final ToggleBackground onToggleBackground;
   final ToggleBgm onToggleBgm;
   final bool bgmEnabled;
@@ -68,30 +76,38 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool showTokenCounts;
   final Future<void> Function() onRangeSummary;
   final Future<void> Function() onForceSummary;
+
+  /// 手动压缩上下文：把超出预算、本该被丢掉的旧消息续写进摘要。
+  final Future<void> Function() onCompactContext;
   final VoidCallback onToggleTokens;
   final Future<void> Function() onManageSnapshots;
   final Future<void> Function() onExport;
+
+  /// 导出为人类可读的 Markdown（与 JSON 备份互补）。
+  final Future<void> Function() onExportMarkdown;
+
+  /// 导出成 EPUB 电子书。
+  final Future<void> Function() onExportEpub;
+
+  /// 打开「剧情时间」面板（设定故事内现在几点）。
+  final Future<void> Function() onOpenStoryTime;
+
+  /// 让角色引入一个外部事件（把场景从两人对话推开）。
+  final Future<void> Function() onIntroduceEvent;
+
+  /// 打开「记忆钉」管理面板。
+  final Future<void> Function() onOpenPins;
   final String backgroundMode;
   final TA? ta;
+
+  /// 标题下方的一行小字（场景 · 时间 / 世界名）。
+  final String? subtitle;
   final String? titleOverride;
   final bool transparentBackground;
 
-  /// 是否在顶栏内画那条「上实下虚」的底色渐变。
-  ///
-  /// 由**当前是否真的半屏**决定（不是"开了半屏聊天"这个开关）：
-  /// 动态半屏滚成全屏之后，栏下面是消息列表而不是立绘，渐变就该消失。
-  final bool showAppBarScrim;
-
-  /// 当前是否处于沉浸态（隐藏顶栏与输入岛）。只影响菜单项文案，
-  /// 状态本身由聊天页持有。
-  final bool immersiveHidden;
-
-  /// 切换沉浸（⋮ 菜单里的「沉浸模式 / 退出沉浸」）。为 null 时不渲染该菜单项。
-  final VoidCallback? onToggleImmersive;
-
   @override
   Widget build(BuildContext context) {
-    final Widget bar = AppBar(
+    return AppBar(
       backgroundColor: transparentBackground ? Colors.transparent : null,
       surfaceTintColor: transparentBackground ? Colors.transparent : null,
       elevation: transparentBackground ? 0 : null,
@@ -118,8 +134,54 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ],
             )
-          : FitText(
-              titleOverride ?? (ta?.name.isNotEmpty == true ? ta!.name : '聊天'),
+          : Row(
+              children: <Widget>[
+                _AvatarBall(ta: ta),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      FitText(
+                        titleOverride ?? (ta?.name.isNotEmpty == true ? ta!.name : '聊天'),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: AppWeight.medium,
+                            ),
+                      ),
+                      if (subtitle != null && subtitle!.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                width: 5,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: FitText(
+                                  subtitle!.trim(),
+                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant
+                                            .withValues(alpha: GlassQualityStore.instance.alphaOf(0.45)),
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
       actions: searching
           ? <Widget>[
@@ -140,13 +202,15 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
               ),
             ]
           : <Widget>[
-              // 视图状态（半屏/全屏、沉浸）不再占用顶栏按钮位：
-              // 半屏/全屏由滚动自动切换恢复（see docs/REGRESSION_AUDIT.md R2），
-              // 沉浸收进右侧 ⋮ 菜单，顶栏回到原来的 3 个动作。
               IconButton(
                 tooltip: '回到底部',
                 onPressed: onScrollToBottom,
                 icon: const Icon(Icons.vertical_align_bottom),
+              ),
+              IconButton(
+                tooltip: '角色速调',
+                onPressed: onOpenSettings,
+                icon: const Icon(Icons.tune),
               ),
               IconButton(
                 tooltip: backgroundMode == 'image' ? '关闭背景图' : '显示背景图',
@@ -155,130 +219,186 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                   backgroundMode == 'image' ? Icons.image_not_supported : Icons.image,
                 ),
               ),
-              rowActionMenu(
+              PopupMenuButton<String>(
                 tooltip: '更多',
-                child: const Icon(Icons.more_horiz),
-                iconSize: 24,
-                // 前 6 项原来是 ListTile（非紧凑 + 水平 16 内边距），
-                // 后 3 项原来是 Row(Icon, 12, 文案)：用项级样式覆盖回紧凑行。
-                itemStyle: RowActionItemStyle.listTilePadded,
-                iconGap: 12,
-                actions: <RowAction>[
-                  RowAction(
-                    id: 'bgm',
-                    label: '背景音乐',
-                    icon: Icons.music_note_outlined,
-                    visible: showBgmOption,
-                    checked: bgmEnabled,
-                    onSelected: onToggleBgm,
-                  ),
-                  RowAction(
-                    id: 'bgm_animation',
-                    label: '动态背景',
-                    icon: Icons.animation_outlined,
-                    visible: showBgmAnimationOption,
-                    checked: bgmAnimated,
-                    onSelected: onToggleBgmAnimation,
-                  ),
-                  RowAction(
-                    id: 'range_summary',
-                    label: '范围总结',
-                    icon: Icons.summarize_outlined,
+                onSelected: (String value) {
+                  if (value == 'pins') {
+                    onOpenPins();
+                  } else if (value == 'introduce_event') {
+                    onIntroduceEvent();
+                  } else if (value == 'story_time') {
+                    onOpenStoryTime();
+                  } else if (value == 'export_md') {
+                    onExportMarkdown();
+                  } else if (value == 'export_epub') {
+                    onExportEpub();
+                  } else if (value == 'archive') {
+                    onManageSnapshots();
+                  } else if (value == 'export') {
+                    onExport();
+                  } else if (value == 'search') {
+                    onToggleSearch();
+                  } else if (value == 'tokens') {
+                    onToggleTokens();
+                  } else if (value == 'force_summary') {
+                    onForceSummary();
+                  } else if (value == 'compact_context') {
+                    onCompactContext();
+                  } else if (value == 'range_summary') {
+                    onRangeSummary();
+                  } else if (value == 'bgm') {
+                    onToggleBgm();
+                  } else if (value == 'bgm_animation') {
+                    onToggleBgmAnimation();
+                  }
+                },
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                  if (showBgmOption)
+                    CheckedPopupMenuItem<String>(
+                      value: 'bgm',
+                      checked: bgmEnabled,
+                      child: const ListTile(
+                        leading: Icon(Icons.music_note_outlined),
+                        title: FitText('背景音乐'),
+                      ),
+                    ),
+                  if (showBgmAnimationOption)
+                    CheckedPopupMenuItem<String>(
+                      value: 'bgm_animation',
+                      checked: bgmAnimated,
+                      child: const ListTile(
+                        leading: Icon(Icons.animation_outlined),
+                        title: FitText('动态背景'),
+                      ),
+                    ),
+                  PopupMenuItem<String>(
+                    value: 'range_summary',
                     enabled: !rangeSummaryInProgress,
-                    onSelected: onRangeSummary,
+                    child: const ListTile(
+                      leading: Icon(Icons.summarize_outlined),
+                      title: FitText('范围总结'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'force_summary',
-                    label: '强制摘要',
-                    icon: Icons.auto_awesome,
+                  PopupMenuItem<String>(
+                    value: 'force_summary',
                     enabled: !summaryInProgress,
-                    onSelected: onForceSummary,
+                    child: const ListTile(
+                      leading: Icon(Icons.auto_awesome),
+                      title: FitText('强制摘要'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'search',
-                    label: '消息搜索',
-                    icon: Icons.search,
+                  PopupMenuItem<String>(
+                    value: 'compact_context',
+                    enabled: !summaryInProgress,
+                    child: const ListTile(
+                      leading: Icon(Icons.compress),
+                      title: FitText('压缩上下文'),
+                    ),
+                  ),
+                  CheckedPopupMenuItem<String>(
+                    value: 'search',
                     checked: searching,
-                    onSelected: onToggleSearch,
+                    child: const ListTile(
+                      leading: Icon(Icons.search),
+                      title: FitText('消息搜索'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'tokens',
-                    label: '显示字数/Token',
-                    icon: Icons.numbers,
+                  CheckedPopupMenuItem<String>(
+                    value: 'tokens',
                     checked: showTokenCounts,
-                    onSelected: onToggleTokens,
+                    child: const ListTile(
+                      leading: Icon(Icons.numbers),
+                      title: FitText('显示字数/Token'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'immersive',
-                    label: immersiveHidden ? '退出沉浸' : '沉浸模式',
-                    icon: immersiveHidden
-                        ? Icons.fullscreen_exit
-                        : Icons.fullscreen,
-                    itemStyle: RowActionItemStyle.compactRow,
-                    visible: onToggleImmersive != null,
-                    onSelected: () => onToggleImmersive?.call(),
+                  const PopupMenuItem<String>(
+                    value: 'export',
+                    child: ListTile(
+                      leading: Icon(Icons.file_download_outlined),
+                      title: FitText('导出对话'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'export',
-                    label: '导出对话',
-                    icon: Icons.file_download_outlined,
-                    itemStyle: RowActionItemStyle.compactRow,
-                    onSelected: onExport,
+                  const PopupMenuItem<String>(
+                    value: 'pins',
+                    child: ListTile(
+                      leading: Icon(Icons.push_pin_outlined),
+                      title: FitText('记忆钉'),
+                    ),
                   ),
-                  RowAction(
-                    id: 'archive',
-                    label: '存档',
-                    icon: Icons.save,
-                    itemStyle: RowActionItemStyle.compactRow,
-                    onSelected: onManageSnapshots,
+                  const PopupMenuItem<String>(
+                    value: 'introduce_event',
+                    child: ListTile(
+                      leading: Icon(Icons.bolt_outlined),
+                      title: FitText('引入事件'),
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'story_time',
+                    child: ListTile(
+                      leading: Icon(Icons.schedule),
+                      title: FitText('剧情时间'),
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'export_md',
+                    child: ListTile(
+                      leading: Icon(Icons.description_outlined),
+                      title: FitText('导出为 Markdown'),
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'export_epub',
+                    child: ListTile(
+                      leading: Icon(Icons.menu_book_outlined),
+                      title: FitText('导出为 EPUB'),
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'archive',
+                    child: ListTile(
+                      leading: Icon(Icons.save),
+                      title: FitText('存档'),
+                    ),
                   ),
                 ],
+                child: const Icon(Icons.more_horiz),
               ),
             ],
-    );
-
-    if (!transparentBackground) {
-      return bar;
-    }
-    // 半屏 / 图片背景时顶栏是透明的：标题直接压在立绘上会看不清。
-    // 这里在栏内加一条「上实下虚」的蒙层（用页面底色，不是黑色遮罩）：
-    // 高度**严格等于顶栏**，出了栏就完全透明，所以不会遮挡下面的立绘。
-    final Color surface = Theme.of(context).colorScheme.surface;
-    // 渐变本身铺满整条栏，但**只在前半段保持较实**，后半段缓降到 0：
-    // 直接 0.92→0 的线性收尾会在栏底留一道看得见的分界，很生硬。
-    // 显隐走 AnimatedOpacity，半屏 ↔ 全屏切换时是淡出而不是闪没。
-    return Stack(
-      fit: StackFit.passthrough,
-      children: <Widget>[
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: showAppBarScrim ? 1.0 : 0.0,
-              duration: AppMotion.medium,
-              curve: Curves.easeInOutCubicEmphasized,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[
-                      surface.withValues(alpha: 0.90),
-                      surface.withValues(alpha: 0.72),
-                      surface.withValues(alpha: 0.30),
-                      surface.withValues(alpha: 0.0),
-                    ],
-                    stops: const <double>[0.0, 0.45, 0.78, 1.0],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        bar,
-      ],
     );
   }
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+}
+
+/// 顶栏左侧的角色头像球（无图片时退化成名字首字）。
+class _AvatarBall extends StatelessWidget {
+  const _AvatarBall({required this.ta});
+
+  final TA? ta;
+
+  @override
+  Widget build(BuildContext context) {
+    final String name = (ta?.name ?? '').trim();
+    final String initial = name.isEmpty ? '·' : name.characters.first;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return Container(
+      width: 30,
+      height: 30,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: accent.withValues(alpha: 0.18),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        initial,
+        style: TextStyle(
+          color: accent,
+          fontSize: AppFontSize.caption,
+          fontWeight: AppWeight.medium,
+        ),
+      ),
+    );
+  }
 }

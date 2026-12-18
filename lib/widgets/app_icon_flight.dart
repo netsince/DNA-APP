@@ -1,8 +1,9 @@
 import 'dart:ui' show lerpDouble;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
+import 'package:dna/widgets/app_backdrop.dart';
 
 /// 飞行中的图标在 widget 树里的 key(测试据此量它的尺寸/位置)。
 const ValueKey<String> kAppBarIconFlightKey = ValueKey<String>(
@@ -163,8 +164,11 @@ class _IconFlightRoute<T> extends PageRouteBuilder<T> {
     final Size screen = MediaQuery.sizeOf(context);
     final Rect targetRect = Offset.zero & screen;
     final ThemeData theme = Theme.of(context);
-    // 方块颜色 = 页面背景:方块长成整屏时与页面本身无缝衔接。
-    final Color blockColor = theme.scaffoldBackgroundColor;
+    // 方块颜色 = 画布底色。全局 Scaffold 是透明的（底色由 AppBackdrop 画），
+    // 这里必须自己算一个不透明色：否则方块根本看不见，落定后也会透出上一页。
+    final bool dark = theme.brightness == Brightness.dark;
+    final Color blockColor =
+        dark ? AppSurfaces.canvasDark : AppSurfaces.canvasLight;
 
     return AnimatedBuilder(
       animation: animation,
@@ -218,8 +222,18 @@ class _IconFlightRoute<T> extends PageRouteBuilder<T> {
                 ),
               ),
             // 2. 页面内容:方块铺满后淡入。
+            //
+            //    路由是 `opaque: false`（飞行中要透出原页），落定后框架不会
+            //    替我们挡住下面那一页；页面自己的 Scaffold 又是透明的，
+            //    所以在页面底下补一层同款画布，否则会出现「两页文字叠一起」。
             Positioned.fill(
-              child: Opacity(opacity: pageOpacity, child: child),
+              child: Opacity(
+                opacity: pageOpacity,
+                child: AppBackdrop(
+                  imageRef: AppCanvas.imageRefOf(context),
+                  child: child,
+                ),
+              ),
             ),
             // 3. 图标:尺寸恒定,只做位移。
             if (iconOpacity > 0)

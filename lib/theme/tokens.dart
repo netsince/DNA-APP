@@ -12,39 +12,12 @@
 /// * 颜色禁止硬编码,一律走 `ColorScheme`;遮罩用 [AppColors]。
 library;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 /// 圆角令牌。
 ///
 /// 现状曾有 13 种不同取值,收敛为 5 档。
-/// M3 宽度类（window size class）断点。
-///
-/// 审计 4.3 / 3.4：项目里原本各写各的（600 / 720 / 840 / 860 / 900 / 1000…），
-/// 同一个「要不要分两栏」的判断在不同页面用不同数字。这里按 M3 的三档口径
-/// 收敛成一份，页面只引用常量、不再写裸数值。
-///
-/// * `<= compactMax`（600）→ compact：手机竖屏、小窗
-/// * `compactMax..mediumMax`（600–840）→ medium：小平板、横屏手机
-/// * `mediumMax..expandedMax`（840–1200）→ expanded：平板横屏、桌面窗口
-/// * `>= expandedMax`（1200）→ large：宽桌面
-abstract final class AppBreakpoints {
-  /// compact 的上界（含）。
-  static const double compactMax = 600;
-
-  /// medium 的上界；也是「该出现常驻侧栏 / 双栏」的起点。
-  static const double mediumMax = 840;
-
-  /// expanded 的上界；再宽就按大屏处理（版心收窄、更多列）。
-  static const double expandedMax = 1200;
-}
-
 abstract final class AppRadius {
-  /// 4 —— 只用于「气泡朝向头像的那一角」这类需要比 xs 更紧的局部圆角。
-  ///
-  /// 之前这一角是手写的 4，收敛到令牌时最小档只有 8，于是被抬成了 8（气泡
-  /// 看起来更圆了一点点）。这里补回原始刻度，避免"为了用令牌而改设计"。
-  static const double xxs = 4;
-
   /// 8 —— 徽章、标签、小图标块、头像裁剪。
   static const double xs = 8;
 
@@ -59,9 +32,6 @@ abstract final class AppRadius {
 
   /// 999 —— 胶囊按钮、圆形。
   static const double pill = 999;
-
-  /// [xxs] 的 [BorderRadius]。
-  static const BorderRadius xxsAll = BorderRadius.all(Radius.circular(xxs));
 
   /// [xs] 的 [BorderRadius]。
   static const BorderRadius xsAll = BorderRadius.all(Radius.circular(xs));
@@ -270,86 +240,6 @@ abstract final class AppTextStyles {
   /// 极小标注(时间戳、角标)。11px。
   static TextStyle tiny(ThemeData t) =>
       t.textTheme.labelSmall!.copyWith(fontSize: AppFontSize.tiny);
-
-  /// 把 Material 默认的 [TextTheme] 重映射到 [AppFontSize] 六档。
-  ///
-  /// | 槽位 | 字号 | 用途 |
-  /// |---|---|---|
-  /// | `headlineMedium` | 24 | 大标题(启动页、空状态) |
-  /// | `headlineSmall` | 20 | 页面标题(全屏页、OOBE) |
-  /// | `titleLarge` / `titleMedium` | 16 | 小标题(卡片分区、对话框) |
-  /// | `titleSmall` | 14 | 强调正文 |
-  /// | `bodyLarge` | 16 | 大号正文(输入框) |
-  /// | `bodyMedium` | 14 | 正文(默认) |
-  /// | `bodySmall` | 12 | 说明文字 |
-  /// | `labelLarge` | 14 | 按钮文字 |
-  /// | `labelMedium` | 12 | 次要标签 |
-  /// | `labelSmall` | 11 | 极小标注(时间戳、角标) |
-  ///
-  /// **主程序与社区必须都用这一个函数**：Material 默认的 `titleLarge` 是 22、
-  /// `headlineSmall` 是 24，不重映射的话同一行代码在两边的字号完全不同 ——
-  /// 这是「社区和主程序字号对不齐」的根因。
-  ///
-  /// 字重只用 400/500(内置字体的两个真实字重)，行高按中文阅读优化：
-  /// 标题紧凑([AppLineHeight.title])、正文宽松([AppLineHeight.body])。
-  static TextTheme buildTextTheme(TextTheme base) {
-    const double hTitle = AppLineHeight.title;
-    const double hBody = AppLineHeight.body;
-    return base.copyWith(
-      headlineMedium: base.headlineMedium?.copyWith(
-        fontSize: AppFontSize.headline,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      headlineSmall: base.headlineSmall?.copyWith(
-        fontSize: AppFontSize.title,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      titleLarge: base.titleLarge?.copyWith(
-        fontSize: AppFontSize.subtitle,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      titleMedium: base.titleMedium?.copyWith(
-        fontSize: AppFontSize.subtitle,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      titleSmall: base.titleSmall?.copyWith(
-        fontSize: AppFontSize.body,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      bodyLarge: base.bodyLarge?.copyWith(
-        fontSize: AppFontSize.subtitle,
-        height: hBody,
-      ),
-      bodyMedium: base.bodyMedium?.copyWith(
-        fontSize: AppFontSize.body,
-        height: hBody,
-      ),
-      bodySmall: base.bodySmall?.copyWith(
-        fontSize: AppFontSize.caption,
-        height: hBody,
-      ),
-      labelLarge: base.labelLarge?.copyWith(
-        fontSize: AppFontSize.body,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      labelMedium: base.labelMedium?.copyWith(
-        fontSize: AppFontSize.caption,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-      labelSmall: base.labelSmall?.copyWith(
-        fontSize: AppFontSize.tiny,
-        fontWeight: AppWeight.medium,
-        height: hTitle,
-      ),
-    );
-  }
 }
 
 /// 页面级内边距令牌。
@@ -415,19 +305,8 @@ abstract final class AppBorder {
 
 /// 透明度令牌。
 ///
-/// 这套值原先散在 119 处 `withValues(alpha: 0.xx)` 里凭手感写，同一个视觉意图
-/// （「卡片描边」「压暗一层的遮罩」）在不同页面取了不同的数（0.05 / 0.06 / 0.08…），
-/// 于是同一个组件换个页面深浅就不一样。
-///
-/// 现在分成两类：
-/// * **语义别名**（faint/subtle/…）：表达「这一层是干什么的」，优先用这些；
-/// * **数值阶梯**（a12/a35/…）：名字就是取值，用于确实需要那个刻度的视觉细节，
-///   并且保证「同一个数在项目里只有一处定义」。
-///
-/// 新增取值前先想清楚能不能落到既有档位 —— 阶梯不是许愿池，加档要走代码评审。
+/// 现状 132 处 `withValues(alpha:)` 凭手感取值,收敛为 4 档。
 abstract final class AppAlpha {
-  // ---- 语义别名 ----
-
   /// 0.04 —— 极淡阴影、弱分隔。
   static const double faint = 0.04;
 
@@ -442,59 +321,6 @@ abstract final class AppAlpha {
 
   /// 0.75 —— 次级文字(偏亮)。
   static const double mutedStrong = 0.75;
-
-  // ---- 数值阶梯（按实际用到的刻度取档）----
-
-  /// 0.0 —— 完全透明（动画起点、占位）。
-  static const double a0 = 0.0;
-
-  /// 0.10 —— 极轻遮罩。
-  static const double a10 = 0.10;
-
-  /// 0.12 —— 气泡/容器的一层淡色。
-  static const double a12 = 0.12;
-
-  /// 0.16 —— 略强于 a12 的填充。
-  static const double a16 = 0.16;
-
-  /// 0.20 —— 常规淡填充（选中态底、提示底）。
-  static const double a20 = 0.20;
-
-  /// 0.22 —— 介于 a20/a30 之间的历史取值（列表纸纹感）。
-  static const double a22 = 0.22;
-
-  /// 0.30 —— 遮罩/压暗。
-  static const double a30 = 0.30;
-
-  /// 0.35 —— 压暗一层（图片上的文字底、禁用态）。
-  static const double a35 = 0.35;
-
-  /// 0.40 —— 中强调底。
-  static const double a40 = 0.40;
-
-  /// 0.45 —— 玻璃/渐变中间过渡。
-  static const double a45 = 0.45;
-
-  /// 0.55 —— 半透明偏实（玻璃面板）。
-  static const double a55 = 0.55;
-
-  /// 0.60 —— 半透明偏实（深色玻璃）。
-  static const double a60 = 0.60;
-
-  /// 0.65 —— 深色主题下的玻璃密度。
-  static const double a65 = 0.65;
-
-  /// 0.72 —— 浅色主题下的玻璃密度。
-  static const double a72 = 0.72;
-
-  /// 0.80 —— 接近不透明（浮层底）。
-  static const double a80 = 0.80;
-
-  /// 0.85 —— 几乎不透明（需要透过一点背景时）。
-  static const double a85 = 0.85;
-
-  /// 0.92 —— 只留一丝背景。
-  static const double a92 = 0.92;
 }
 
 /// 尺寸令牌。
@@ -508,11 +334,6 @@ abstract final class AppSize {
   /// 空状态图标。
   static const double iconEmpty = 48;
 
-  /// 紧凑空状态图标（嵌在卡片、网格、列表项里的空态）。
-  ///
-  /// 整页空态用 [iconEmpty]，一块区域里的空态用这一档 ——否则会喧宾夺主。
-  static const double iconEmptyCompact = 32;
-
   /// 单行列表项高度。
   static const double tileSingle = 56;
 
@@ -525,13 +346,6 @@ abstract final class AppSize {
   /// 聊天内容区最大宽度(气泡/系统消息)。
   static const double contentMaxWidth = 520;
 
-  /// **全站栏目的内容列上限（统一值）**。
-  ///
-  /// 以前每栏各用一个值（首页 760 / 设置 900 / 群聊·我家·身份 1040），
-  /// 切标签时内容列的左右边缘会跟着跳，看起来像布局在抖。
-  /// 现在统一按最宽的那一档来：栏目背景依旧通栏，只有内容列居中收窄。
-  static const double pageMaxWidth = 1040;
-
   /// 列表/正文内容列最大宽度。
   ///
   /// 桌面宽窗口下列表若通栏铺开,单行会横跨整个屏幕(头像贴最左、
@@ -539,20 +353,14 @@ abstract final class AppSize {
   /// 标题栏、内容、悬浮按钮都对齐到这一列,窗口再宽也不会拉散。
   static const double listMaxWidth = 760;
 
-  /// 社区里「设置 / 赞助」这类纯列表页的内容列上限（与 listMaxWidth 区分：
-  /// 那一档是主项目的消息列表，观感更宽）。
-  static const double islandContentMaxWidth = 720;
-
   /// 卡片网格栏目的内容列最大宽度(群聊 / 身份)。
   ///
-  /// 现在与 [pageMaxWidth] 同值：全站统一宽度后，这个名字只用来表达
-  /// 「这几栏是卡片网格」的语义，不再代表一个不同的宽度。
-  static const double cardGridMaxWidth = pageMaxWidth;
+  /// 这两栏是卡片列表,宽屏下并排多列(见 `AppResponsiveWrap`),
+  /// 所以内容列比行式列表宽:够放 2~3 列卡片。
+  static const double cardGridMaxWidth = 1040;
 
   /// 设置页内容最大宽度。
-  ///
-  /// 与 [pageMaxWidth] 同值：设置页不再单独窄一档，切进设置时内容列不跳。
-  static const double settingsMaxWidth = pageMaxWidth;
+  static const double settingsMaxWidth = 900;
 
   /// 编辑器(表单页)内容列最大宽度。
   ///
@@ -573,11 +381,7 @@ abstract final class AppSize {
   /// 聊天「快速切换侧栏」(横屏宽窗口)。
   ///
   /// 结构:把手(收起/展开) | 角色 1:1 头像列 | 分隔线 | 该角色的聊天列。
-  ///
-  /// 把手的宽度**同时是它的命中宽度**（外层的 ClipRect / OverflowBox 会裁掉
-  /// 越界的部分，无法靠"视觉 28、命中 48"绕过），所以这里直接取
-  /// [touchTarget]：以前是 28，低于 48dp 的最小触摸目标（审计 4.3）。
-  static const double chatSidebarHandle = touchTarget;
+  static const double chatSidebarHandle = 28;
   static const double chatSidebarAvatarColumn = 56;
   static const double chatSidebarListWidth = 176;
 
@@ -620,19 +424,74 @@ abstract final class AppColors {
   static const Color inkOnDark = Color(0xFFE6E1E5);
 }
 
+/// 「深色玻璃」表面系统。
+///
+/// 设计方向:深色画布 + 半透明玻璃层 + 极细白色描边 + 顶部柔光高光。
+/// 玻璃感来自四件事:低透明度白色填充、1px 高光描边、柔和外阴影、
+/// 以及少量顶部渐变高光(需要时用 [sheen])。
+abstract final class AppSurfaces {
+  /// 深色画布(页面最底层)。
+  static Color canvasDark = const Color(0xFF080A0D);
+
+  /// 深色画布(次级区域,如侧边栏底)。
+  static Color canvasDarkSoft = const Color(0xFF0C1015);
+
+  /// 玻璃填充(常规卡片)。通透版：填充压到白 7.5%，靠描边与高光撑形状。
+  static Color glassFill = const Color(0x0AFFFFFF);
+
+  /// 玻璃填充(浮层/对话框,更实一点)。
+  static Color glassFillStrong = const Color(0x12FFFFFF);
+
+  /// 玻璃填充(弱,内嵌子卡片)。
+  static Color glassFillWeak = const Color(0x08FFFFFF);
+
+  /// 玻璃描边(1px,白 12%)。
+  static Color glassBorder = const Color(0x3DFFFFFF);
+
+  /// 玻璃描边(弱,子卡片/分割线)。
+  static Color glassBorderSoft = const Color(0x1FFFFFFF);
+
+  /// 顶部高光渐变(玻璃受光面)。
+  static const List<Color> sheen = <Color>[Color(0x1AFFFFFF), Color(0x00FFFFFF)];
+
+  /// 深色三级文字。
+  static Color inkPrimary = const Color(0xFFEDEFF3);
+  static Color inkSecondary = const Color(0xFFA7B0BD);
+  static Color inkTertiary = const Color(0xFF6E7885);
+
+  /// 浅色画布与玻璃(浅色模式兜底)。
+  static const Color canvasLight = Color(0xFFF3F5F9);
+  static const Color glassFillLight = Color(0xB8FFFFFF);
+  static const Color glassBorderLight = Color(0x14000000);
+
+  // ---- 由画布基色派生的表面层级(随自定义配色一起变) ----
+
+  static const Color _white = Color(0xFFFFFFFF);
+
+  static Color get surfaceContainerLowest =>
+      Color.lerp(canvasDark, _white, 0.02)!;
+  static Color get surfaceContainerLow => canvasDarkSoft;
+  static Color get surfaceContainer => Color.lerp(canvasDark, _white, 0.055)!;
+  static Color get surfaceContainerHigh =>
+      Color.lerp(canvasDark, _white, 0.085)!;
+  static Color get surfaceContainerHighest =>
+      Color.lerp(canvasDark, _white, 0.115)!;
+  static Color get outlineVariant => glassBorderSoft;
+}
+
 /// 动效令牌(全局唯一来源)。
 ///
 /// Material 3 规范的 Emphasized 缓动与三档时长:
 /// 小元素用短时长,整页容器变换用长时长。
 abstract final class AppMotion {
   /// 微交互:开关、着色、小尺寸变化。
-  static const Duration fast = Duration(milliseconds: 200);
+  static const Duration fast = Duration(milliseconds: 160);
 
   /// 中等过渡:卡片展开、面板滑入。
-  static const Duration medium = Duration(milliseconds: 300);
+  static const Duration medium = Duration(milliseconds: 200);
 
   /// 容器变换:小容器放大为整页(或反向)。
-  static const Duration transform = Duration(milliseconds: 450);
+  static const Duration transform = Duration(milliseconds: 240);
 
   /// 强调缓动:大多数过渡的默认曲线(加速段快、收尾柔和)。
   static const Curve emphasized = Cubic(0.2, 0.0, 0.0, 1.0);
@@ -647,14 +506,14 @@ abstract final class AppMotion {
   ///
   /// 滑行时长随距离递增:首步 [sectionTravel],每多经过一个栏目
   /// 加 [sectionTravelStep],封顶 [sectionTravelCap]。
-  static const Duration section = Duration(milliseconds: 300);
-  static const Duration sectionTravelStep = Duration(milliseconds: 90);
-  static const Duration sectionTravelCap = Duration(milliseconds: 600);
+  static const Duration section = Duration(milliseconds: 200);
+  static const Duration sectionTravelStep = Duration(milliseconds: 60);
+  static const Duration sectionTravelCap = Duration(milliseconds: 420);
 
   /// 滑行首步时长(相邻栏目,如底栏主页 → 群聊)。
   ///
   /// 与 [section] 同值;栏目切换令牌族的锚点。
-  static const Duration sectionTravel = Duration(milliseconds: 300);
+  static const Duration sectionTravel = Duration(milliseconds: 200);
 
   /// fade-through 三阶段分界(M3 规范:淡出 0-0.3 / 全空 0.3-0.35 /
   /// 淡入 + 缩放 0.35-1)。保留给可能回退或并行的淡换场景。
@@ -682,6 +541,21 @@ abstract final class AppShadows {
       color: Color(0x0A000000), // black @ 0.04
       blurRadius: 6,
       offset: Offset(0, 1.5),
+    ),
+  ];
+
+  /// 玻璃浮层阴影:大范围柔和投影 + 近距离接触影,让半透明卡片"浮"起来。
+  static const List<BoxShadow> glass = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x38000000),
+      blurRadius: 28,
+      spreadRadius: -8,
+      offset: Offset(0, 12),
+    ),
+    BoxShadow(
+      color: Color(0x1F000000),
+      blurRadius: 6,
+      offset: Offset(0, 2),
     ),
   ];
 }

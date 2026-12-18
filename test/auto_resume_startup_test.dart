@@ -14,7 +14,7 @@ import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/widgets/app_section.dart';
 import 'package:dna/widgets/setting_section.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,10 +38,6 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => conversations;
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
   @override
   Future<void> upsertConversation(Conversation conversation) async {}
 }
@@ -178,25 +174,6 @@ void main() {
       MaterialApp(home: AppearanceDisplayPage(controller: controller)),
     );
     await tester.pump();
-
-    // 分组默认收起（项数 >= kAutoExpandItemThreshold）：先滚到「启动与导航」
-    // 并展开，否则下面的开关压根没被构建出来。
-    // 按组（SettingSection）定位而不是按文案：FitText 会渲染出多个 Text 节点，
-    // find.text 命中多处，dragUntilVisible 要求唯一匹配。
-    final Finder section = find.byWidgetPredicate(
-      (Widget w) => w is SettingSection && w.title == '启动与导航',
-    );
-    await tester.dragUntilVisible(
-      section,
-      find.byType(ListView),
-      const Offset(0, -300),
-    );
-    await tester.pumpAndSettle();
-    // 点标题行（组内第一个 InkWell）展开。
-    await tester.tap(
-      find.descendant(of: section, matching: find.byType(InkWell)).first,
-    );
-    await tester.pumpAndSettle();
 
     // 页面是 ListView（懒构建），开关在靠下的「启动与导航」分区里，
     // 所以按 widget 属性找、再滚到可见处 —— 不按文案找（FitText 可能渲染

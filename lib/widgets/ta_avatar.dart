@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/models/ta.dart';
 import 'package:dna/services/image_storage.dart';
@@ -50,8 +50,7 @@ class TaAvatar extends StatelessWidget {
       return ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
         child: Image(
-          // 只限宽度：两边都给会把图拉伸成正方形，圆框里的人脸会变胖。
-          image: ResizeImage.resizeIfNeeded(pixels, null, provider),
+          image: ResizeImage.resizeIfNeeded(pixels, pixels, provider),
           width: size,
           height: size,
           fit: BoxFit.cover,

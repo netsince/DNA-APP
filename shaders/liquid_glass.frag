@@ -43,6 +43,10 @@ vec2 normalAt(vec2 p, vec2 halfSize, float r) {
 vec3 scene(vec2 local) {
   // 纹理空间：原点 + 本地坐标 * 比例；y 方向与 Flutter 一致（向下为正）
   vec2 t = (uOrigin + local * uScale);
+#ifdef IMPELLER_TARGET_OPENGLES
+  // OpenGLES 的离屏纹理原点是左下，Android 上必须翻转，否则采到黑边。
+  t.y = uTexSize.y - t.y;
+#endif
   float maxY = min(uSampleMaxY, uTexSize.y - 1.0);
   t.y = clamp(t.y, 0.0, maxY);
   vec2 uv = t / uTexSize;

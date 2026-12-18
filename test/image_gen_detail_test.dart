@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -116,8 +116,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(copied, '一只在窗边的猫');
-    // showSnack 把文案包进 FitText（继承 Text 又包一层 Text），find.text 会数到两个。
-    expect(find.text('已复制提示词'), findsWidgets);
+    expect(find.text('已复制提示词'), findsOneWidget);
   });
 
   testWidgets('同款生成：把提示词 pop 回工作台', (WidgetTester tester) async {

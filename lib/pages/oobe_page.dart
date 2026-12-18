@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/service_results.dart';
@@ -8,7 +8,6 @@ import '../theme/tokens.dart';
 import '../utils/api_guard.dart';
 import '../utils/base_url_guard.dart';
 import '../utils/dialogs.dart';
-import '../utils/error_display.dart';
 import '../widgets/fit_text.dart';
 import 'oobe/community_edit_page.dart';
 import 'oobe/oobe_steps.dart';
@@ -232,13 +231,9 @@ class _OobePageState extends State<OobePage> with TickerProviderStateMixin {
         baseUrl: _baseUrlController.text,
         apiKey: _apiKeyController.text,
       );
-    } catch (e) {
+    } catch (_) {
       // 校验器约定不抛异常，但真抛了也不能把按钮永远留在转圈状态。
-      // 原因也要留下：只写一句「检测失败」等于把真实错误藏住了。
-      result = ApiCheckResult(
-        success: false,
-        message: '检测失败：${describeError(e)}',
-      );
+      result = const ApiCheckResult(success: false, message: '检测失败，请稍后重试。');
     }
 
     if (!mounted) {
@@ -273,10 +268,10 @@ class _OobePageState extends State<OobePage> with TickerProviderStateMixin {
         baseUrl: _baseUrlController.text,
         apiKey: _apiKeyController.text,
       );
-    } catch (e) {
-      result = ModelFetchResult(
+    } catch (_) {
+      result = const ModelFetchResult(
         models: <String>[],
-        errorMessage: '拉取模型列表失败：${describeError(e)}',
+        errorMessage: '拉取模型列表失败，请稍后重试。',
       );
     }
 

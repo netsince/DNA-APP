@@ -1,9 +1,8 @@
-import 'dart:ui' as ui;
+﻿import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 
 import 'crop_math.dart';
 
@@ -221,7 +220,7 @@ class _FlutterCropPageState extends State<FlutterCropPage> {
     }
     final ui.Image? image = _image;
     if (image == null) {
-      return const AppLoadingState();
+      return const Center(child: CircularProgressIndicator());
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {

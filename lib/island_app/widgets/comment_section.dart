@@ -1,52 +1,42 @@
 import 'dart:convert';
-import '../../widgets/memo_image.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/island_app/utils/attachment_intake.dart';
-import 'package:dna/island_app/widgets/state_views.dart';
-
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/models/comment.dart';
 import 'package:dna/island_app/utils/auth_guard.dart';
 import 'package:dna/island_app/widgets/async_action_button.dart';
 import 'package:dna/island_app/widgets/avatar.dart';
-import 'package:dna/widgets/load_more_list.dart';
 import 'package:dna/island_app/widgets/user_badge.dart';
-import 'package:dna/widgets/refreshable.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
-import 'package:dna/utils/action_table.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/island_app/utils/time_format.dart';
-import 'package:dna/widgets/paged_controller.dart';
 import '../../theme/tokens.dart';
 
 /// 评论列表加载（GET /cards/`id`/comments）。
-typedef CommentLoader =
-    Future<CommentPage> Function(
-      String cardId, {
-      int page,
-      String sort,
-      bool onlyAuthor,
-    });
+typedef CommentLoader = Future<CommentPage> Function(
+  String cardId, {
+  int page,
+  String sort,
+  bool onlyAuthor,
+});
 
 /// 发表评论（POST /cards/`id`/comments）。
-typedef CommentPoster =
-    Future<int> Function(
-      String cardId,
-      String content, {
-      int? replyToId,
-      String? imageData,
-    });
+typedef CommentPoster = Future<int> Function(
+  String cardId,
+  String content, {
+  int? replyToId,
+  String? imageData,
+});
 
 /// 评论点赞/取消。
-typedef CommentLiker =
-    Future<({bool liked, int count})> Function(String cardId, int commentId);
+typedef CommentLiker = Future<({bool liked, int count})> Function(
+  String cardId,
+  int commentId,
+);
 
 /// 评论置顶/取消（仅卡作者）。
 typedef CommentPinner = Future<bool> Function(String cardId, int commentId);
@@ -89,38 +79,18 @@ class CommentSection extends StatefulWidget {
 }
 
 class _CommentSectionState extends State<CommentSection> {
+  List<Comment> _items = const <Comment>[];
+  int _page = 1;
   int _total = 0;
+  bool _hasNext = false;
   String _sort = 'latest';
   bool _onlyAuthor = false;
+  bool _loading = true;
+  bool _loadingMore = false;
   bool _posting = false;
+  String? _error;
   int? _replyToId;
   String? _replyToName;
-
-  /// 评论列表的分页状态（加载中 / 加载更多 / 有没有下一页 / 页码 / 错误）
-  /// 交给共享 [PagedController]；本页只提供「怎么取一页」。
-  late final PagedController<Comment> _paged = PagedController<Comment>(
-    fetch: (int page) async {
-      try {
-        final CommentPage data = await _loader(
-          widget.cardId,
-          page: page,
-          sort: _sort,
-          onlyAuthor: _onlyAuthor,
-        );
-        // 总数只供页头「评论（N）」使用，与分页状态无关：失败时保持旧值。
-        _total = data.total;
-        return PagedResult<Comment>(items: data.items, hasMore: data.hasNext);
-      } catch (_) {
-        // 旧行为：翻页失败给一句提示；首屏失败走错误态，不重复提示。
-        if (page > 1) _showSnack('加载更多失败，请重试');
-        rethrow;
-      }
-    },
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-    firstLoadError: '评论加载失败',
-  );
 
   final ScrollController _scrollController = ScrollController();
 
@@ -154,7 +124,7 @@ class _CommentSectionState extends State<CommentSection> {
     _liker = widget.commentLiker ?? ApiClient.instance.toggleCommentLike;
     _pinner = widget.commentPinner ?? ApiClient.instance.toggleCommentPin;
     _deleter = widget.commentDeleter ?? ApiClient.instance.deleteComment;
-    _refresh();
+    _reload();
   }
 
   @override
@@ -162,18 +132,65 @@ class _CommentSectionState extends State<CommentSection> {
     _controller.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
-    _paged.dispose();
     super.dispose();
   }
 
   // ---- 数据 ----
 
-  /// 首屏 / 刷新 / 重试：分页交给 [PagedController]，这里只补上「定位到某条
-  /// 评论」这件页面自己的滚动事（不属于分页状态机）。
-  Future<void> _refresh() async {
-    await _paged.refresh();
-    if (!mounted) return;
-    _maybeFocus();
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _page = 1;
+    });
+    try {
+      final page = await _loader(
+        widget.cardId,
+        page: 1,
+        sort: _sort,
+        onlyAuthor: _onlyAuthor,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = page.items;
+        _page = page.page;
+        _total = page.total;
+        _hasNext = page.hasNext;
+        _loading = false;
+      });
+      _maybeFocus();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = '评论加载失败';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasNext) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _loader(
+        widget.cardId,
+        page: _page + 1,
+        sort: _sort,
+        onlyAuthor: _onlyAuthor,
+      );
+      if (!mounted) return;
+        setState(() {
+          _items = <Comment>[..._items, ...page.items];
+          _page = page.page;
+          _total = page.total;
+          _hasNext = page.hasNext;
+        });
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('加载更多失败，请重试');
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   // ---- 定位评论（从用户主页点击进入）----
@@ -182,7 +199,7 @@ class _CommentSectionState extends State<CommentSection> {
   void _maybeFocus() {
     final target = widget.focusCommentId;
     if (target == null || _didFocus) return;
-    final idx = _paged.items.indexWhere((c) => c.id == target);
+    final idx = _items.indexWhere((c) => c.id == target);
     if (idx < 0) return;
     _didFocus = true;
     setState(() => _focusId = target);
@@ -194,14 +211,15 @@ class _CommentSectionState extends State<CommentSection> {
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
-          duration: AppMotion.transform,
+          duration: const Duration(milliseconds: 400),
           curve: Curves.easeOutCubic,
           alignment: 0.2,
         );
       } else if (_scrollController.hasClients) {
         _scrollController.animateTo(
-          (idx * 120.0).clamp(0.0, _scrollController.position.maxScrollExtent),
-          duration: AppMotion.transform,
+          (idx * 120.0).clamp(
+              0.0, _scrollController.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 400),
           curve: Curves.easeOutCubic,
         );
       }
@@ -229,22 +247,17 @@ class _CommentSectionState extends State<CommentSection> {
     }
     setState(() => _posting = true);
     try {
-      await _poster(
-        widget.cardId,
-        text,
-        replyToId: replyId,
-        imageData: imageData,
-      );
+      await _poster(widget.cardId, text, replyToId: replyId, imageData: imageData);
       if (!mounted) return;
       _controller.clear();
       _replyToId = null;
       _replyToName = null;
       _image = null;
       _showSnack('评论成功');
-      await _refresh();
-    } catch (e) {
+      await _reload();
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('评论失败：${describeError(e)}');
+      _showSnack('评论失败，请重试');
     } finally {
       if (mounted) setState(() => _posting = false);
     }
@@ -275,13 +288,18 @@ class _CommentSectionState extends State<CommentSection> {
     if (_pickingImage) return;
     setState(() => _pickingImage = true);
     try {
-      final picked = await pickImageFile(_picker);
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 82,
+      );
       if (picked == null) return;
       if (!mounted) return;
       setState(() => _image = picked);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('选择图片失败：${describeError(e)}');
+      _showSnack('选择图片失败');
     } finally {
       if (mounted) setState(() => _pickingImage = false);
     }
@@ -290,7 +308,14 @@ class _CommentSectionState extends State<CommentSection> {
   /// 打开评论图片全屏查看（WebP base64 data URL）。
   void _openImage(String? dataUrl) {
     if (dataUrl == null || dataUrl.isEmpty) return;
-    final Uint8List? bytes = decodeDataUrl(dataUrl);
+    final comma = dataUrl.indexOf(',');
+    final b64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
+    Uint8List? bytes;
+    try {
+      bytes = base64Decode(b64);
+    } catch (_) {
+      bytes = null;
+    }
     if (bytes == null) return;
     final Uint8List imageBytes = bytes;
     Navigator.of(context).push(
@@ -329,8 +354,8 @@ class _CommentSectionState extends State<CommentSection> {
   void _startReply(Comment c) {
     final name = c.author != null
         ? (c.author!.nickname.isNotEmpty
-              ? c.author!.nickname
-              : c.author!.username)
+            ? c.author!.nickname
+            : c.author!.username)
         : '用户';
     setState(() {
       _replyToId = c.id;
@@ -339,7 +364,8 @@ class _CommentSectionState extends State<CommentSection> {
     FocusScope.of(context).requestFocus(_focusNode);
   }
 
-  void _cancelReply() => setState(() => _replyToId = _replyToName = null);
+  void _cancelReply() =>
+      setState(() => _replyToId = _replyToName = null);
 
   Future<void> _like(Comment c) async {
     if (!_loggedIn) {
@@ -348,25 +374,16 @@ class _CommentSectionState extends State<CommentSection> {
     }
     final prevLiked = c.liked;
     final prevCount = c.likeCount;
-    _applyToTree(
-      c.id,
-      (x) => x.copyWith(
-        liked: !prevLiked,
-        likeCount: prevCount + (prevLiked ? -1 : 1),
-      ),
-    );
+    _applyToTree(c.id, (x) => x.copyWith(
+          liked: !prevLiked,
+          likeCount: prevCount + (prevLiked ? -1 : 1),
+        ));
     try {
       final res = await _liker(widget.cardId, c.id);
-      _applyToTree(
-        c.id,
-        (x) => x.copyWith(liked: res.liked, likeCount: res.count),
-      );
-    } catch (e) {
-      _applyToTree(
-        c.id,
-        (x) => x.copyWith(liked: prevLiked, likeCount: prevCount),
-      );
-      if (mounted) _showSnack('操作失败：${describeError(e)}');
+      _applyToTree(c.id, (x) => x.copyWith(liked: res.liked, likeCount: res.count));
+    } catch (_) {
+      _applyToTree(c.id, (x) => x.copyWith(liked: prevLiked, likeCount: prevCount));
+      if (mounted) _showSnack('操作失败，请重试');
     }
   }
 
@@ -377,9 +394,9 @@ class _CommentSectionState extends State<CommentSection> {
     try {
       final next = await _pinner(widget.cardId, c.id);
       _applyToTree(c.id, (x) => x.copyWith(isPinned: next));
-    } catch (e) {
+    } catch (_) {
       _applyToTree(c.id, (x) => x.copyWith(isPinned: prev));
-      if (mounted) _showSnack('操作失败：${describeError(e)}');
+      if (mounted) _showSnack('操作失败，请重试');
     }
   }
 
@@ -406,27 +423,19 @@ class _CommentSectionState extends State<CommentSection> {
       await _deleter(widget.cardId, c.id);
       if (!mounted) return;
       setState(() {
-        _paged.items
-          ..clear()
-          ..addAll(_removeFromTree(_paged.items, c.id));
+        _items = _removeFromTree(_items, c.id);
         _total = _total > 0 ? _total - 1 : 0;
       });
       _showSnack('已删除评论');
-    } catch (e) {
-      if (mounted) _showSnack('删除失败：${describeError(e)}');
+    } catch (_) {
+      if (mounted) _showSnack('删除失败，请重试');
     }
   }
 
   // ---- 树操作 ----
 
   void _applyToTree(int id, Comment Function(Comment) updater) {
-    final List<Comment> next = _replaceInTree(_paged.items, id, updater);
-    // 控制器持有的列表不能整体换掉，原地替换内容。
-    setState(() {
-      _paged.items
-        ..clear()
-        ..addAll(next);
-    });
+    setState(() => _items = _replaceInTree(_items, id, updater));
   }
 
   List<Comment> _replaceInTree(
@@ -455,18 +464,20 @@ class _CommentSectionState extends State<CommentSection> {
   void _setSort(String s) {
     if (_sort == s) return;
     setState(() => _sort = s);
-    _refresh();
+    _reload();
   }
 
   void _toggleOnlyAuthor(bool v) {
     if (_onlyAuthor == v) return;
     setState(() => _onlyAuthor = v);
-    _refresh();
+    _reload();
   }
 
   void _showSnack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg, duration: const Duration(seconds: 2));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
   }
 
   /// 打开表情包选择器，把选中的 `[sticker:CODE]` 插入到评论输入框光标处。
@@ -513,26 +524,22 @@ class _CommentSectionState extends State<CommentSection> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  '评论（$_total）',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+              Text(
+                '评论（$_total）',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w500),
               ),
-              // 排序：互斥 2 项、常显 → SegmentedButton（与探索/世界/茶馆/
-              // 搜索同一个控件；原来是两个 ChoiceChip，样子和别处都不一样）。
-              SegmentedButton<String>(
-                segments: const <ButtonSegment<String>>[
-                  ButtonSegment<String>(value: 'latest', label: Text('最新')),
-                  ButtonSegment<String>(value: 'hottest', label: Text('最热')),
-                ],
-                selected: <String>{_sort},
-                onSelectionChanged: (Set<String> picked) =>
-                    _setSort(picked.first),
-                // 不压密度：保留 M3 默认的 40dp 高度。
-
+              const Spacer(),
+              ChoiceChip(
+                label: const Text('最新'),
+                selected: _sort == 'latest',
+                onSelected: (_) => _setSort('latest'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('最热'),
+                selected: _sort == 'hottest',
+                onSelected: (_) => _setSort('hottest'),
               ),
             ],
           ),
@@ -549,52 +556,60 @@ class _CommentSectionState extends State<CommentSection> {
 
   /// 评论列表（可滚动）；输入框不随列表滚动，始终固定在底部。
   Widget _buildList(BuildContext context) {
-    if (_paged.isLoading && _paged.items.isEmpty) {
-      return const LoadingState();
+    final theme = Theme.of(context);
+    if (_loading && _items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
     }
-    if (_paged.error != null && _paged.items.isEmpty) {
-      return ErrorState(message: _paged.error!, onRetry: _refresh);
-    }
-    if (_paged.items.isEmpty) {
-      return const EmptyState(title: '还没有评论，来抢沙发~');
-    }
-    return AppRefreshIndicator(
-      onRefresh: _refresh,
-      // 触底加载：与茶馆 / 世界 / 通知同一套规则（评论也是内容流，卡片高，
-      // 因此用 feed 阈值 kLoadMoreFeedThreshold=300）。
-      //
-      // 监听只包住 ListView 这一层 —— 输入框在 Column 的下一格，不会被卷进来
-      // （也不会因为滚动列表而触发分页）。
-      child: loadMoreListener(
-        onReachEnd: _paged.loadMore,
-        threshold: kLoadMoreFeedThreshold,
-        child: ListView(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    if (_error != null && _items.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            ..._paged.items.map((c) => _buildComment(c, false)),
-            // 尾部状态行（原来是「加载更多评论」按钮）：
-            // * 正在加载 → spinner；
-            // * 还有下一页但没在加载 → 同高占位，滚到底即可继续（无限滚动没有按钮）。
-            // 没有更多时什么都不画，保持原来的行为。
-            if (_paged.hasMore)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: AppSpacing.lg,
-                ),
-                child: Center(
-                  child: _paged.isLoadingMore
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const SizedBox(height: 20),
-                ),
-              ),
+            Text(_error!, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            FilledButton.tonal(
+              onPressed: _reload,
+              child: const Text('重试'),
+            ),
           ],
         ),
+      );
+    }
+    if (_items.isEmpty) {
+      return Center(
+        child: Text(
+          '还没有评论，来抢沙发~',
+          style: theme.textTheme.bodyMedium,
+        ),
+      );
+    }
+    return AppRefreshIndicator(
+      onRefresh: _reload,
+      child: ListView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      children: <Widget>[
+        ..._items.map((c) => _buildComment(c, false)),
+        if (_hasNext)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: _loadingMore
+                ? const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : Center(
+                    child: TextButton(
+                      onPressed: _loadMore,
+                      child: const Text('加载更多评论'),
+                    ),
+                  ),
+          ),
+      ],
       ),
     );
   }
@@ -633,9 +648,7 @@ class _CommentSectionState extends State<CommentSection> {
                       horizontal: 12,
                       vertical: 8,
                     ),
-                    counterText: _loggedIn
-                        ? '${_controller.text.length}/500'
-                        : '',
+                    counterText: _loggedIn ? '${_controller.text.length}/500' : '',
                   ),
                 ),
               ),
@@ -673,7 +686,7 @@ class _CommentSectionState extends State<CommentSection> {
               child: Row(
                 children: <Widget>[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.xs),
+                    borderRadius: BorderRadius.circular(8),
                     child: Image.file(
                       File(_image!.path),
                       width: 64,
@@ -695,9 +708,8 @@ class _CommentSectionState extends State<CommentSection> {
                   ),
                   Text(
                     '已添加图片，发送后随评论展示',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.outline,
-                    ),
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: scheme.outline),
                   ),
                 ],
               ),
@@ -707,9 +719,8 @@ class _CommentSectionState extends State<CommentSection> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 '登录后才可发表评论',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.outline,
-                ),
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: scheme.outline),
               ),
             ),
         ],
@@ -726,11 +737,11 @@ class _CommentSectionState extends State<CommentSection> {
         : '用户';
     final focused = c.id == _focusId;
     return AnimatedContainer(
-      duration: AppMotion.medium,
+      duration: const Duration(milliseconds: 300),
       key: focused ? _focusKey(c.id) : null,
       decoration: BoxDecoration(
-        color: focused ? scheme.primaryContainer.withValues(alpha: AppAlpha.a35) : null,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        color: focused ? scheme.primaryContainer.withValues(alpha: 0.35) : null,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(
         padding: EdgeInsets.only(top: 14, left: isReply ? 36 : 0),
@@ -738,110 +749,98 @@ class _CommentSectionState extends State<CommentSection> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Avatar(avatar: author?.avatar ?? '', radius: isReply ? 16 : 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Flexible(
-                        child: UserBadge(
-                          name: name,
-                          isSponsor: author?.isSponsor == true,
-                          style: theme.textTheme.labelLarge,
-                        ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: UserBadge(
+                        name: name,
+                        isSponsor: author?.isSponsor == true,
+                        style: theme.textTheme.labelLarge,
                       ),
-                      if (c.isAuthor) ...<Widget>[
-                        const SizedBox(width: 6),
-                        _tag(
-                          '作者',
-                          scheme.primaryContainer,
-                          scheme.onPrimaryContainer,
+                    ),
+                    if (c.isAuthor) ...<Widget>[
+                      const SizedBox(width: 6),
+                      _tag('作者', scheme.primaryContainer,
+                          scheme.onPrimaryContainer),
+                    ],
+                    if (c.isPinned) ...<Widget>[
+                      const SizedBox(width: 6),
+                      _tag('置顶', scheme.tertiaryContainer,
+                          scheme.onTertiaryContainer),
+                    ],
+                    const Spacer(),
+                    if (c.floor != null)
+                      Text(
+                        '#${c.floor}',
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: scheme.outline),
+                      ),
+                  ],
+                ),
+                if (c.replyTo != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '回复 @${c.replyTo!.authorName}',
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: scheme.outline),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: StickerText(c.content, style: theme.textTheme.bodyMedium),
+                ),
+                if (c.hasImage)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: _CommentImage(
+                      dataUrl: c.imageData,
+                      onTap: () => _openImage(c.imageData),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: <Widget>[
+                      _likeButton(comment: c, onTap: () => _like(c)),
+                      // 楼中楼最多两层：第二层回复不再提供「回复」入口。
+                      if (!isReply)
+                        TextButton(
+                          onPressed: () => _startReply(c),
+                          child: const Text('回复'),
                         ),
-                      ],
-                      if (c.isPinned) ...<Widget>[
-                        const SizedBox(width: 6),
-                        _tag(
-                          '置顶',
-                          scheme.tertiaryContainer,
-                          scheme.onTertiaryContainer,
-                        ),
-                      ],
                       const Spacer(),
-                      if (c.floor != null)
-                        Text(
-                          '#${c.floor}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.outline,
-                          ),
+                      if (c.isMine || _owner)
+                        _commentMenu(
+                          comment: c,
+                          owner: _owner,
+                          onPin: () => _pin(c),
+                          onDelete: () => _delete(c),
                         ),
                     ],
                   ),
-                  if (c.replyTo != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        '回复 @${c.replyTo!.authorName}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.outline,
-                        ),
-                      ),
-                    ),
+                ),
+                if (c.replies.isNotEmpty)
+                  ...c.replies.map((r) => _buildComment(r, true)),
+                if (c.createdAt.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: StickerText(
-                      c.content,
-                      style: theme.textTheme.bodyMedium,
+                    child: Text(
+                      _formatTime(c.createdAt),
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: scheme.outline),
                     ),
                   ),
-                  if (c.hasImage)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: _CommentImage(
-                        dataUrl: c.imageData,
-                        onTap: () => _openImage(c.imageData),
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: <Widget>[
-                        _likeButton(comment: c, onTap: () => _like(c)),
-                        // 楼中楼最多两层：第二层回复不再提供「回复」入口。
-                        if (!isReply)
-                          TextButton(
-                            onPressed: () => _startReply(c),
-                            child: const Text('回复'),
-                          ),
-                        const Spacer(),
-                        if (c.isMine || _owner)
-                          _commentMenu(
-                            comment: c,
-                            owner: _owner,
-                            onPin: () => _pin(c),
-                            onDelete: () => _delete(c),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (c.replies.isNotEmpty)
-                    ...c.replies.map((r) => _buildComment(r, true)),
-                  if (c.createdAt.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        formatRelativeTime(c.createdAt),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.outline,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
       ),
     );
   }
@@ -849,12 +848,15 @@ class _CommentSectionState extends State<CommentSection> {
   /// 定位评论时给目标评论挂的 GlobalKey。
   GlobalKey _focusKey(int id) => GlobalKey(debugLabel: 'focus-$id');
 
-  Widget _likeButton({required Comment comment, required VoidCallback onTap}) {
+  Widget _likeButton({
+    required Comment comment,
+    required VoidCallback onTap,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.xs),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
@@ -878,41 +880,50 @@ class _CommentSectionState extends State<CommentSection> {
     required VoidCallback onPin,
     required VoidCallback onDelete,
   }) {
-    // 置顶只在卡作者处出现、删除只在自己发的评论上出现 —— 条件写成数据，
-    // 画法交给共享 rowActionMenu（无项内图标，紧凑单行，按钮图标尺寸原样）。
-    // 调用点已保证 owner / isMine 至少有一个成立，菜单里不会空。
-    return rowActionMenu(
+    return PopupMenuButton<String>(
       icon: const Icon(Icons.more_horiz, size: 18),
-      actions: <RowAction>[
-        RowAction(
-          id: 'pin',
-          label: comment.isPinned ? '取消置顶' : '置顶',
-          visible: owner,
-          onSelected: onPin,
-        ),
-        RowAction(
-          id: 'delete',
-          label: '删除',
-          visible: comment.isMine,
-          onSelected: onDelete,
-        ),
+      itemBuilder: (_) => <PopupMenuEntry<String>>[
+        if (owner)
+          PopupMenuItem<String>(
+            value: 'pin',
+            child: Text(comment.isPinned ? '取消置顶' : '置顶'),
+          ),
+        if (comment.isMine)
+          const PopupMenuItem<String>(
+            value: 'delete',
+            child: Text('删除'),
+          ),
       ],
+      onSelected: (v) {
+        if (v == 'pin') onPin();
+        if (v == 'delete') onDelete();
+      },
     );
   }
 }
 
 /// 小标签（作者 / 置顶）。
 Widget _tag(String text, Color bg, Color fg) => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-  decoration: BoxDecoration(
-    color: bg,
-    borderRadius: BorderRadius.circular(AppRadius.xs),
-  ),
-  child: Text(
-    text,
-    style: TextStyle(fontSize: AppFontSize.tiny, color: fg),
-  ),
-);
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(text, style: TextStyle(fontSize: AppFontSize.tiny, color: fg)),
+    );
+
+String _formatTime(String iso) {
+  final t = DateTime.tryParse(iso);
+  if (t == null) return '';
+  final diff = DateTime.now().difference(t);
+  if (diff.inMinutes < 1) return '刚刚';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+  if (diff.inHours < 24) return '${diff.inHours}小时前';
+  if (diff.inDays < 30) return '${diff.inDays}天前';
+  final m = t.month.toString().padLeft(2, '0');
+  final d = t.day.toString().padLeft(2, '0');
+  return '${t.year}-$m-$d';
+}
 
 /// 评论图片缩略图（WebP base64 data URL），点按进全屏查看。
 class _CommentImage extends StatelessWidget {
@@ -927,31 +938,35 @@ class _CommentImage extends StatelessWidget {
     if (dataUrl == null || dataUrl.isEmpty) {
       return Text(
         '[图片]',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.outline,
-        ),
+        style: Theme.of(context)
+            .textTheme
+            .labelSmall
+            ?.copyWith(color: Theme.of(context).colorScheme.outline),
       );
     }
-    // 复用 provider：同一个 data URL 只解码一次，并按 180 逻辑像素限宽，
-    // 不把原图整张解进缩略图（原来每次 build 都重新 base64Decode + 解码）。
-    final int target =
-        (180 * MediaQuery.devicePixelRatioOf(context)).clamp(180, 720).round();
-    final ImageProvider? provider =
-        MemoImage.dataUrl(dataUrl, cacheWidth: target);
-    if (provider == null) {
+    final comma = dataUrl.indexOf(',');
+    final b64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
+    Uint8List? bytes;
+    try {
+      bytes = base64Decode(b64);
+    } catch (_) {
+      bytes = null;
+    }
+    if (bytes == null) {
       return Text(
         '[图片]',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.outline,
-        ),
+        style: Theme.of(context)
+            .textTheme
+            .labelSmall
+            ?.copyWith(color: Theme.of(context).colorScheme.outline),
       );
     }
     return GestureDetector(
       onTap: onTap,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: Image(
-          image: provider,
+        borderRadius: BorderRadius.circular(10),
+        child: Image.memory(
+          bytes,
           width: 180,
           height: 180,
           fit: BoxFit.cover,

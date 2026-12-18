@@ -1,8 +1,11 @@
 import 'dart:ui' as ui;
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/theme/tokens.dart';
+import 'package:flutter/material.dart';
+
+import '../services/perf_mode.dart';
+import 'glass_quality.dart';
+import '../theme/tokens.dart';
 
 /// 液态玻璃（第三版）。
 ///
@@ -34,6 +37,7 @@ class LiquidGlass extends StatelessWidget {
     this.fill,
     this.lightFromTopLeft = true,
     this.lightAngleOverride,
+    this.lite = false,
   });
 
   final Widget child;
@@ -58,6 +62,10 @@ class LiquidGlass extends StatelessWidget {
   /// 光源方位：默认左上（-0.65, -1 方向），与 shader 的 surfaceLight 一致。
   final bool lightFromTopLeft;
 
+  /// 轻量档：跳过 caustic 圈与顶部柔光（少 2~3 个 draw），
+  /// 列表里大量出现的小卡片用它，静止时几乎零成本。
+  final bool lite;
+
   /// 覆盖光源角度（弧度，0 = 正右，顺时针增加）。
   /// 侧栏这类可悬停的元素可以传「指针相对中心的极角」，高光就会跟着鼠标走。
   final double? lightAngleOverride;
@@ -68,27 +76,67 @@ class LiquidGlass extends StatelessWidget {
     final bool dark = theme.brightness == Brightness.dark;
     final double k = dark ? intensity : intensity * 0.62;
 
+    // 浅色主题下背景通常很亮，玻璃若维持低不透明度会让正文发灰。
+    // 这里把填充整体抬高一档，并把描边压深，保证文字对比度。
+    final Color? effectiveFill = (dark || fill == null)
+        ? null
+        : fill!.withValues(alpha: (fill!.a * 1.17).clamp(0.0, 1.0));
+
     Widget content = Padding(padding: padding, child: child);
+
+    // 性能模式：纯色 + 1px 描边，不画高光、不做裁剪（省掉 6~8 个 draw + 一次离屏）
+    if (PerfMode.enabled) {
+      final Widget plain = Container(
+        decoration: BoxDecoration(
+          color: effectiveFill ??
+              (dark ? AppSurfaces.glassFill : AppSurfaces.glassFillLight),
+          borderRadius: borderRadius,
+          border: Border.all(color: Colors.white.withValues(alpha: GlassQualityStore.instance.alphaOf(dark ? 0.18 : 0.34))),
+        ),
+        child: content,
+      );
+      if (!elevated) return plain;
+      return DecoratedBox(
+        decoration: BoxDecoration(borderRadius: borderRadius, boxShadow: AppShadows.glass),
+        child: plain,
+      );
+    }
+
     content = CustomPaint(
       painter: _LiquidGlassPainter(
         borderRadius: borderRadius,
-        fill: fill ??
+        // 已经真糊了背景，膜就不能再厚：厚膜一盖，糊了也看不出糊。
+        fill: effectiveFill ??
             theme.colorScheme.surfaceContainerHigh
-                .withValues(alpha: dark ? 0.55 : 0.72),
+                .withValues(alpha: GlassQualityStore.instance.alphaOf(dark ? 0.18 : 0.34)),
         tint: tint ?? theme.colorScheme.primary,
         intensity: k,
+        lite: lite,
         lightAngle: lightAngleOverride ?? (lightFromTopLeft ? -2.15 : 0.99),
       ),
       willChange: false,
       child: content,
     );
 
+    final double effectiveBlur =
+        blur > 0 ? blur : GlassQualityStore.instance.blurSigma;
+
     content = ClipRRect(
       borderRadius: borderRadius,
-      child: blur > 0
-          ? BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-              child: content,
+      child: effectiveBlur > 0
+          ? ColorFiltered(
+              // CSS 的 backdrop-filter 可以一次写 blur + saturate + brightness；
+              // Flutter 的 BackdropFilter 只认 ImageFilter，所以用外层 ColorFiltered
+              // 给糊过的后景补上色彩增益，玻璃才不是一块灰板。
+              colorFilter: const ColorFilter.matrix(_glassTintMatrix),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(
+                  sigmaX: effectiveBlur,
+                  sigmaY: effectiveBlur,
+                  tileMode: TileMode.clamp,
+                ),
+                child: content,
+              ),
             )
           : content,
     );
@@ -99,7 +147,7 @@ class LiquidGlass extends StatelessWidget {
         borderRadius: borderRadius,
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: AppAlpha.a16),
+            color: Colors.black.withValues(alpha: 0.16),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
@@ -110,6 +158,14 @@ class LiquidGlass extends StatelessWidget {
   }
 }
 
+/// saturate(1.08) × brightness(1.02)，按 Rec.709 亮度权重的 4×5 色彩矩阵。
+const List<double> _glassTintMatrix = <double>[
+  1.084252, -0.058360, -0.005892, 0, 0,
+  -0.017348, 1.043240, -0.005892, 0, 0,
+  -0.017348, -0.058360, 1.095708, 0, 0,
+  0, 0, 0, 1, 0,
+];
+
 class _LiquidGlassPainter extends CustomPainter {
   const _LiquidGlassPainter({
     required this.borderRadius,
@@ -117,6 +173,7 @@ class _LiquidGlassPainter extends CustomPainter {
     required this.intensity,
     required this.tint,
     required this.lightAngle,
+    required this.lite,
   });
 
   final BorderRadius borderRadius;
@@ -124,6 +181,7 @@ class _LiquidGlassPainter extends CustomPainter {
   final double intensity;
   final Color tint;
   final double lightAngle;
+  final bool lite;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -136,9 +194,7 @@ class _LiquidGlassPainter extends CustomPainter {
     final double rim = math.min(size.shortestSide * 0.5, 12);
 
     // ① 厚度渐变（左上亮 → 右下沉）
-    // 这组数值是玻璃的**强度乘子**（0.035 / 0.11 / 0.045 等），不是通用透明度档位：
-    // 它们只在 intensity ∈ [0,1] 的插值里出现，硬套 AppAlpha 阶梯反而更晦涩。
-    final Color base = Color.alphaBlend(Colors.black.withValues(alpha: AppAlpha.subtle * intensity), fill);
+    final Color base = Color.alphaBlend(Colors.black.withValues(alpha: 0.05 * intensity), fill);
     final Color top = Color.alphaBlend(Colors.white.withValues(alpha: 0.035 * intensity), base);
     final Color bottom = Color.alphaBlend(Colors.black.withValues(alpha: 0.11 * intensity), base);
     canvas.drawRRect(
@@ -187,19 +243,23 @@ class _LiquidGlassPainter extends CustomPainter {
       diagonal: diagonal,
       rim: rim,
     );
-    _rimRing(
-      canvas,
-      rrect,
-      inset: 3.2,
-      width: 2.0,
-      peakA: 0.02,
-      peakB: 0.09,
-      baseAlpha: 0.012,
-      sweepSpan: 1.4,
-      center: center,
-      diagonal: diagonal,
-      rim: rim,
-    );
+    if (!lite) {
+      _rimRing(
+        canvas,
+        rrect,
+        inset: 3.2,
+        width: 2.0,
+        peakA: 0.02,
+        peakB: 0.09,
+        baseAlpha: 0.012,
+        sweepSpan: 1.4,
+        center: center,
+        diagonal: diagonal,
+        rim: rim,
+      );
+    }
+
+    if (lite) return;
 
     // ④ 顶部大面积柔光，压住整体发平
     canvas.drawRRect(
@@ -213,6 +273,37 @@ class _LiquidGlassPainter extends CustomPainter {
             Colors.transparent,
           ],
           <double>[0.0, 1.0],
+        ),
+    );
+
+    // ⑤ 顶部 1px 亮线（等价 CSS 的 inset 0 1px 0 rgba(255,255,255,.2)）：
+    //    渐变只在上沿 2px 内出白，其余方向自然透明。
+    canvas.drawRRect(
+      rrect.deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          const Offset(0, 2.4),
+          <Color>[
+            Colors.white.withValues(alpha: 0.26 * intensity),
+            Colors.transparent,
+          ],
+        ),
+    );
+
+    // ⑥ 底部内阴影：给玻璃一点厚度，不然贴着背景像贴纸
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(0, size.height),
+          Offset(0, size.height * 0.55),
+          <Color>[
+            Colors.black.withValues(alpha: 0.18 * intensity),
+            Colors.transparent,
+          ],
         ),
     );
   }
@@ -298,5 +389,6 @@ class _LiquidGlassPainter extends CustomPainter {
       old.intensity != intensity ||
       old.tint != tint ||
       old.borderRadius != borderRadius ||
-      old.lightAngle != lightAngle;
+      old.lightAngle != lightAngle ||
+      old.lite != lite;
 }

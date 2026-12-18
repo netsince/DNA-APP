@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../models/conversation.dart';
 import '../models/search_result.dart';
@@ -9,6 +9,7 @@ import '../models/world.dart';
 import '../services/search_service.dart';
 import '../state/app_controller.dart';
 import '../widgets/app_container.dart';
+import '../widgets/liquid_glass.dart';
 import 'chat_page.dart';
 import 'ta_editor_page.dart';
 import 'world_editor_page.dart';
@@ -89,17 +90,11 @@ class _SearchPageState extends State<SearchPage> {
         );
       case SearchResultKind.conversation:
       case SearchResultKind.message:
-        // 群聊与单聊共用这一个入口：类型必须由数据查出来，不能默认 false，
-        // 否则点进群聊会以「单聊」打开，一旦发消息就把真实群聊覆盖掉。
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (BuildContext context) => ChatPage(
               controller: widget.controller,
               conversationId: result.conversationId!,
-              isGroup: widget.controller
-                      .getConversationById(result.conversationId!)
-                      ?.isGroup ??
-                  false,
             ),
           ),
         );
@@ -134,30 +129,70 @@ class _SearchPageState extends State<SearchPage> {
     ];
 
     return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          controller: _queryController,
-          focusNode: _focusNode,
-          onChanged: _onQueryChanged,
-          decoration: const InputDecoration(
-            hintText: '搜索角色、世界、会话或消息',
-            border: InputBorder.none,
-          ),
-          textInputAction: TextInputAction.search,
-        ),
-        actions: <Widget>[
-          if (_queryController.text.isNotEmpty)
-            IconButton(
-              tooltip: '清除',
-              icon: const Icon(Icons.clear),
-              onPressed: () {
-                _queryController.clear();
-                _onQueryChanged('');
-              },
+      appBar: AppBar(title: const FitText('搜索')),
+      // 搜索框单独一条，不再塞进 AppBar 的 title 里跟标题叠。
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+            child: LiquidGlass(
+              borderRadius: BorderRadius.circular(999),
+              // 高透：不糊背景，只留一层薄膜和一圈边缘光。
+              blur: 0,
+              padding: const EdgeInsets.only(left: 14, right: 4),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.search,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    // 全局 inputDecorationTheme 是「填充 + 圆角描边」，焦点态还
+                    // 有一条 primary 1.5px 边框。搜索框外面已经是胶囊玻璃了，
+                    // 不摘掉它就会变成「胶囊里再套一个方框」——所以这里整套换掉。
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        inputDecorationTheme: const InputDecorationThemeData(
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      child: TextField(
+                        controller: _queryController,
+                        focusNode: _focusNode,
+                        onChanged: _onQueryChanged,
+                        decoration: const InputDecoration(
+                          hintText: '搜索角色、世界、会话或消息',
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                        textInputAction: TextInputAction.search,
+                      ),
+                    ),
+                  ),
+                  if (_queryController.text.isNotEmpty)
+                    IconButton(
+                      tooltip: '清除',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _queryController.clear();
+                        _onQueryChanged('');
+                      },
+                    ),
+                ],
+              ),
             ),
-        ],
-      ),
-      body: _results.isEmpty
+          ),
+          Expanded(
+            child: _results.isEmpty
           ? Center(
               child: FitText(
                 _queryController.text.isEmpty ? '输入关键词开始检索' : '没有匹配的结果',
@@ -181,6 +216,9 @@ class _SearchPageState extends State<SearchPage> {
                 );
               },
             ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -282,9 +320,6 @@ class _ResultSection extends StatelessWidget {
                   return ChatPage(
                     controller: controller,
                     conversationId: item.conversationId!,
-                    isGroup:
-                        controller.getConversationById(item.conversationId!)?.isGroup ??
-                            false,
                   );
               }
             },

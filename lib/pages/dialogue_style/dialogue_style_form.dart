@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 
@@ -113,11 +114,11 @@ class _DialogueStyleFormState extends State<DialogueStyleForm> {
           return Card(
             elevation: 0,
             color: theme.colorScheme.surfaceContainerHighest
-                .withValues(alpha: AppAlpha.a40),
+                .withValues(alpha: 0.4),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: BorderSide(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: AppAlpha.a40),
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
               ),
             ),
             margin: const EdgeInsets.only(bottom: 12),
@@ -161,7 +162,7 @@ class _DialogueStyleFormState extends State<DialogueStyleForm> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: AppAlpha.half),
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
             ),
           ),
           child: Padding(

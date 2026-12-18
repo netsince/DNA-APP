@@ -10,7 +10,7 @@ import 'package:dna/services/settings_service.dart';
 import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/widgets/fit_text.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,16 +36,9 @@ class _FakeHive extends HiveService {
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
   @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
-  @override
   Future<void> upsertTa(TA ta) async {}
   @override
   Future<void> saveTas(List<TA> tas) async {}
-  // 拖拽排序只重写顺序表，不走整表保存；测试环境没有 Hive，必须一起桩掉。
-  @override
-  Future<void> saveTaOrder(List<String> orderedIds) async {}
 }
 
 TA _ta(

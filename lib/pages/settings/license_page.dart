@@ -1,6 +1,4 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/widgets/app_content_frame.dart';
-import 'package:dna/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -67,13 +65,10 @@ class _LicensePageState extends State<LicensePage> {
             ],
           ),
         ),
-        body: AppContentFrame(
-          maxWidth: AppSize.pageMaxWidth,
-          child: TabBarView(
-            children: <Widget>[
-              for (final doc in _kLicenseDocs) _buildDoc(doc),
-            ],
-          ),
+        body: TabBarView(
+          children: <Widget>[
+            for (final doc in _kLicenseDocs) _buildDoc(doc),
+          ],
         ),
       ),
     );
@@ -82,7 +77,7 @@ class _LicensePageState extends State<LicensePage> {
   Widget _buildDoc(_LicenseDoc doc) {
     final String? text = _texts[doc.file];
     if (text == null) {
-      return const AppLoadingState();
+      return const Center(child: CircularProgressIndicator());
     }
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),

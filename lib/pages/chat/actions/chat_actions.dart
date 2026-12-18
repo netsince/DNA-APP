@@ -1,4 +1,4 @@
-part of '../chat_surface.dart';
+part of '../../chat_page.dart';
 
 mixin ChatActions on ChatStateMixin {
   // ignore: unused_element

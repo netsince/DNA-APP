@@ -1,15 +1,11 @@
 import 'dart:convert';
-import '../widgets/memo_image.dart';
 
-import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/models/ta.dart';
-import 'package:dna/models/ta_gender.dart';
 import 'package:dna/services/ta_export_import_service.dart';
 import 'package:dna/island_app/me_page.dart';
 import 'package:dna/island_app/server_config.dart';
@@ -17,22 +13,13 @@ import 'package:dna/island_app/teahouse_compose_page.dart';
 import 'package:dna/island_app/utils/auth_guard.dart';
 import 'package:dna/island_app/widgets/report_sheet.dart';
 import 'package:dna/island_app/utils/external_link.dart';
-import 'package:dna/island_app/utils/count_format.dart';
 import 'package:dna/island_app/widgets/async_action_button.dart';
 import 'package:dna/island_app/widgets/comment_section.dart';
 import 'package:dna/island_app/widgets/fade_in_image.dart';
 import 'package:dna/island_app/widgets/image_viewer.dart';
 import 'package:dna/island_app/widgets/shimmer.dart';
-import 'package:dna/island_app/widgets/state_views.dart';
-import 'package:dna/island_app/widgets/status_badge.dart';
 import 'package:dna/island_app/widgets/user_badge.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/utils/action_table.dart';
 import '../theme/tokens.dart';
-import '../widgets/detail_section.dart';
-
-part 'card_detail_widgets.dart';
-part 'card_detail_comments_page.dart';
 
 /// 角色卡详情数据模型（对应后端 `GET /api/v1/cards/<id>` 的 data）。
 class CardDetail {
@@ -70,9 +57,10 @@ class CardDetail {
     String? authorName;
     String? authorUsername;
     if (author is Map) {
-      authorName = ((author['nickname'] ?? '').toString().isNotEmpty)
-          ? (author['nickname'] ?? '').toString()
-          : (author['display_name'] ?? '').toString();
+      authorName =
+          ((author['nickname'] ?? '').toString().isNotEmpty)
+              ? (author['nickname'] ?? '').toString()
+              : (author['display_name'] ?? '').toString();
       authorUsername = (author['username'] ?? '').toString();
     }
 
@@ -89,12 +77,10 @@ class CardDetail {
     if (rawDialogue is List) {
       for (final turn in rawDialogue) {
         if (turn is Map) {
-          dialogue.add(
-            DialogueTurn(
-              user: (turn['user'] ?? '').toString(),
-              assistant: (turn['assistant'] ?? '').toString(),
-            ),
-          );
+          dialogue.add(DialogueTurn(
+            user: (turn['user'] ?? '').toString(),
+            assistant: (turn['assistant'] ?? '').toString(),
+          ));
         }
       }
     }
@@ -115,21 +101,13 @@ class CardDetail {
       intro: (m['intro'] ?? '').toString(),
       opening: (m['opening'] ?? '').toString(),
       originalLink: (m['original_link'] ?? '').toString(),
-      viewCount: (m['view_count'] is num)
-          ? (m['view_count'] as num).toInt()
-          : 0,
-      copyCount: (m['copy_count'] is num)
-          ? (m['copy_count'] as num).toInt()
-          : 0,
-      likeCount: (m['like_count'] is num)
-          ? (m['like_count'] as num).toInt()
-          : 0,
-      favoriteCount: (m['favorite_count'] is num)
-          ? (m['favorite_count'] as num).toInt()
-          : 0,
-      commentCount: (m['comment_count'] is num)
-          ? (m['comment_count'] as num).toInt()
-          : 0,
+      viewCount: (m['view_count'] is num) ? (m['view_count'] as num).toInt() : 0,
+      copyCount: (m['copy_count'] is num) ? (m['copy_count'] as num).toInt() : 0,
+      likeCount: (m['like_count'] is num) ? (m['like_count'] as num).toInt() : 0,
+      favoriteCount:
+          (m['favorite_count'] is num) ? (m['favorite_count'] as num).toInt() : 0,
+      commentCount:
+          (m['comment_count'] is num) ? (m['comment_count'] as num).toInt() : 0,
       liked: m['liked'] == true || m['liked'] == 1,
       favorited: m['favorited'] == true || m['favorited'] == 1,
       tags: tags,
@@ -143,9 +121,10 @@ class CardDetail {
       status: (m['status'] ?? 'approved').toString(),
       isHidden: m['is_hidden'] == true || m['is_hidden'] == 1,
       authorNote: (m['authorNote'] ?? '').toString(),
-      authorNoteInterval: (m['authorNoteInterval'] is num)
-          ? (m['authorNoteInterval'] as num).toInt()
-          : (int.tryParse('${m['authorNoteInterval']}') ?? 0),
+      authorNoteInterval:
+          (m['authorNoteInterval'] is num)
+              ? (m['authorNoteInterval'] as num).toInt()
+              : (int.tryParse('${m['authorNoteInterval']}') ?? 0),
     );
   }
 
@@ -201,9 +180,7 @@ class CardDetail {
 
   /// 是否启用封面 cover 模式（设置了封面焦点才会裁切填满，对齐网页版）。
   bool get coverEnabled =>
-      bannerPath != null &&
-      coverFocus.trim().isNotEmpty &&
-      coverFocus.contains(',');
+      bannerPath != null && coverFocus.trim().isNotEmpty && coverFocus.contains(',');
 
   /// 拷贝并覆盖点赞/收藏/隐藏等可变字段（其余保持不变）。
   CardDetail copyWith({
@@ -274,13 +251,12 @@ typedef ReportReasonsLoader =
 /// 两者不一致时 `widget.reportSubmitter ?? ApiClient.instance.submitReport`
 /// 的类型会退化成 `Function`，编译期不报错、调用时才抛 NoSuchMethodError ——
 /// 举报就这么坏过一次（调用处传位置参数，实现却只收命名参数）。
-typedef ReportSubmitter =
-    Future<void> Function({
-      required String type,
-      required String id,
-      required String reason,
-      String? detail,
-    });
+typedef ReportSubmitter = Future<void> Function({
+  required String type,
+  required String id,
+  required String reason,
+  String? detail,
+});
 
 /// 复制/导出角色卡：返回可写入剪贴板的角色卡 JSON 包字符串（需登录）。
 typedef CardExporter = Future<String> Function(String cardId);
@@ -293,6 +269,9 @@ typedef ClipboardWriter = Future<void> Function(String text);
 
 /// 切换角色卡隐藏状态；返回切换后的 is_hidden。仅作者可用。
 typedef CardHider = Future<bool> Function(String cardId);
+
+/// 删除（撤回）自己的角色卡；仅作者可用。
+typedef CardDeleter = Future<void> Function(String cardId);
 
 /// 内置角色卡详情页：点击首页角色卡后打开的内置页面（而非外链网页）。
 ///
@@ -321,6 +300,7 @@ class CardDetailPage extends StatefulWidget {
     this.isLoggedIn,
     this.isOwner,
     this.cardHider,
+    this.cardDeleter,
   });
 
   final String cardId;
@@ -364,6 +344,9 @@ class CardDetailPage extends StatefulWidget {
   /// 切换隐藏状态回调；为 null 时使用 [ApiClient.instance.toggleCardHidden]。
   final CardHider? cardHider;
 
+  /// 删除（撤回）角色卡回调；为 null 时使用 [ApiClient.instance.deleteCard]。
+  final CardDeleter? cardDeleter;
+
   /// 是否已登录；为 null 时读取 [AuthSession.instance.isLoggedIn]。
   final bool? isLoggedIn;
 
@@ -388,6 +371,9 @@ class _CardDetailPageState extends State<CardDetailPage> {
   /// 切换隐藏状态进行中（菜单项禁用态）。
   bool _hiding = false;
 
+  /// 删除（撤回）角色卡进行中（菜单项禁用态）。
+  bool _deleting = false;
+
   /// 关注作者进行中。
   bool _followBusy = false;
 
@@ -396,7 +382,6 @@ class _CardDetailPageState extends State<CardDetailPage> {
   String _authorAvatar = '';
   String _authorNickname = '';
   bool _authorVerified = false;
-
   /// 作者是否为赞助者（昵称旁红星）。
   bool _authorIsSponsor = false;
   int _followerCount = 0;
@@ -460,8 +445,8 @@ class _CardDetailPageState extends State<CardDetailPage> {
       final (next, count) = await toggler(widget.cardId);
       if (!mounted) return;
       setState(() => apply(d, next, count));
-    } catch (e) {
-      _showSnack('操作失败：${describeError(e)}');
+    } catch (_) {
+      _showSnack('操作失败，请重试');
     }
   }
 
@@ -476,15 +461,14 @@ class _CardDetailPageState extends State<CardDetailPage> {
     try {
       final exporter = widget.cardExporter ?? ApiClient.instance.exportCard;
       final pkg = await exporter(widget.cardId);
-      final writer =
-          widget.clipboardWriter ??
+      final writer = widget.clipboardWriter ??
           (text) => Clipboard.setData(ClipboardData(text: text));
       await writer(pkg);
       if (!mounted) return;
       _showSnack('已复制角色卡内容');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('复制失败：${describeError(e)}');
+      _showSnack('复制失败，请重试');
     } finally {
       if (mounted) setState(() => _copying = false);
     }
@@ -524,9 +508,9 @@ class _CardDetailPageState extends State<CardDetailPage> {
       // 不补这一步导入进来的卡就没图（编辑器的导入流程也是这么做的）。
       final ExportImportResult<TA> restored =
           await TaExportImportService.restoreTaImages(
-            ta,
-            jsonDecode(pkg) as Map<String, dynamic>,
-          );
+        ta,
+        jsonDecode(pkg) as Map<String, dynamic>,
+      );
       if (restored.success && restored.data != null) {
         ta = restored.data;
       }
@@ -537,9 +521,9 @@ class _CardDetailPageState extends State<CardDetailPage> {
       await importer(ta);
       if (!mounted) return;
       _showSnack('已导入到本地角色卡：${ta.name}');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('导入失败：${describeError(e)}');
+      _showSnack('导入失败，请重试');
     } finally {
       if (mounted) setState(() => _copying = false);
     }
@@ -555,15 +539,14 @@ class _CardDetailPageState extends State<CardDetailPage> {
         _showSnack('尚未配置服务器地址');
         return;
       }
-      final writer =
-          widget.clipboardWriter ??
+      final writer = widget.clipboardWriter ??
           (text) => Clipboard.setData(ClipboardData(text: text));
       await writer(url);
       if (!mounted) return;
       _showSnack('已复制网页链接');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('复制失败：${describeError(e)}');
+      _showSnack('复制失败，请重试');
     } finally {
       if (mounted) setState(() => _copyingLink = false);
     }
@@ -575,8 +558,10 @@ class _CardDetailPageState extends State<CardDetailPage> {
     if (d == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            TeahouseComposePage(presetCardId: d.id, presetCardName: d.name),
+        builder: (_) => TeahouseComposePage(
+          presetCardId: d.id,
+          presetCardName: d.name,
+        ),
       ),
     );
   }
@@ -595,43 +580,84 @@ class _CardDetailPageState extends State<CardDetailPage> {
       if (!mounted) return;
       _detail = _detail!.copyWith(isHidden: nextHidden);
       _showSnack(nextHidden ? '已隐藏角色卡' : '已取消隐藏');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _showSnack('操作失败：${describeError(e)}');
+      _showSnack('操作失败，请重试');
     } finally {
       if (mounted) setState(() => _hiding = false);
     }
   }
 
+  /// 删除（撤回）自己的角色卡：二次确认 → DELETE，成功后退出详情页。
+  Future<void> _deleteCard() async {
+    if (!_loggedIn) {
+      _showSnack('请先登录后再操作');
+      return;
+    }
+    if (_deleting) return;
+    final scheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这张角色卡？'),
+        content: Text('「${_detail?.name ?? ''}」删除后其他人就看不到了，评论区一并隐藏。'
+            '已下载过的人不受影响；删除后应用内不能恢复。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: scheme.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      final deleter = widget.cardDeleter ?? ApiClient.instance.deleteCard;
+      await deleter(widget.cardId);
+      if (!mounted) return;
+      _showSnack('已删除角色卡');
+      Navigator.of(context).maybePop(true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('删除失败：$e');
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   Future<void> _toggleLike() => _toggle(
-    widget.likeToggler ?? ApiClient.instance.toggleCardLike,
-    (d, next, count) => _detail = d.copyWith(liked: next, likeCount: count),
-  );
+        widget.likeToggler ?? ApiClient.instance.toggleCardLike,
+        (d, next, count) => _detail = d.copyWith(liked: next, likeCount: count),
+      );
 
   Future<void> _toggleFavorite() => _toggle(
-    widget.favoriteToggler ?? ApiClient.instance.toggleCardFavorite,
-    (d, next, count) =>
-        _detail = d.copyWith(favorited: next, favoriteCount: count),
-  );
+        widget.favoriteToggler ?? ApiClient.instance.toggleCardFavorite,
+        (d, next, count) =>
+            _detail = d.copyWith(favorited: next, favoriteCount: count),
+      );
 
-  /// 打开评论区：**一条真实路由**，而不是弹层。
+  /// 打开评论区：从底部弹出二级弹层（对齐网页版评论抽屉）。
   ///
-  /// 评论是这张卡的**主要内容**，不是补充动作。以前它是 0.9 屏高的 modal
-  /// bottom sheet —— 那等于「伪装成页面的页面」：压在详情页之上、多一层路由、
-  /// 返回要退两段、链接与分享都拿不到（审计 3.2）。
-  ///
-  /// 为什么不内联成详情页里的一个 section：`CommentSection` 的契约是
-  /// 「列表占满剩余高度 + 输入条钉在底部」（内部 `Expanded`），它**必须有界高度**；
-  /// 塞进详情页的滚动流就会变成「页面里再套一个滚动区」，比原来的 sheet 更难用。
-  /// 所以给它一个独立页 —— 输入条照样钉在底部，只是外面多了一层正常的返回。
+  /// 评论区以独立弹层呈现，评论列表可滚动、输入框固定在底部，
+  /// 评论再多也能随时发表而不必翻到页面最底。
   void _openComments() {
     final d = _detail;
     if (d == null) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _CommentsPage(
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      showDragHandle: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.9,
+        child: CommentSection(
           cardId: widget.cardId,
-          cardTitle: d.name,
           isLoggedIn: widget.isLoggedIn,
           isOwner: _owner,
           focusCommentId: widget.focusCommentId,
@@ -651,8 +677,8 @@ class _CardDetailPageState extends State<CardDetailPage> {
       final avatar = user is Map ? (user['avatar'] ?? '').toString() : '';
       final nickname = user is Map
           ? ((user['nickname'] ?? '').toString().isNotEmpty
-                ? (user['nickname'] ?? '').toString()
-                : (user['display_name'] ?? '').toString())
+              ? (user['nickname'] ?? '').toString()
+              : (user['display_name'] ?? '').toString())
           : '';
       final follower = data['follower_count'];
       int cardCount = 0;
@@ -663,9 +689,7 @@ class _CardDetailPageState extends State<CardDetailPage> {
       if (!mounted) return;
       setState(() {
         _authorAvatar = avatar;
-        _authorNickname = nickname.isEmpty
-            ? _detail!.authorName ?? ''
-            : nickname;
+        _authorNickname = nickname.isEmpty ? _detail!.authorName ?? '' : nickname;
         _authorVerified = user is Map && user['verified'] == true;
         _authorIsSponsor = user is Map && user['is_sponsor'] == true;
         _followerCount = (follower is num) ? follower.toInt() : 0;
@@ -697,8 +721,8 @@ class _CardDetailPageState extends State<CardDetailPage> {
         final v = _followerCount + (following ? 1 : -1);
         _followerCount = v < 0 ? 0 : v;
       });
-    } catch (e) {
-      _showSnack('操作失败：${describeError(e)}');
+    } catch (_) {
+      _showSnack('操作失败，请重试');
     } finally {
       if (mounted) setState(() => _followBusy = false);
     }
@@ -713,7 +737,9 @@ class _CardDetailPageState extends State<CardDetailPage> {
   }
 
   void _showSnack(String msg) {
-    showSnack(context, msg);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _openLink(String url) async {
@@ -726,20 +752,13 @@ class _CardDetailPageState extends State<CardDetailPage> {
     if (images == null || images.isEmpty) {
       final banner = _detail?.bannerPath;
       if (banner != null) {
-        ImageViewerPage.open(
-          context,
-          urls: <String>[ServerConfig.resolveUrl(banner)],
-        );
+        ImageViewerPage.open(context, urls: <String>[ServerConfig.resolveUrl(banner)]);
       }
       return;
     }
     final urls = images.values.map((p) => ServerConfig.resolveUrl(p)).toList();
-    final resolvedTarget = targetUrl != null
-        ? ServerConfig.resolveUrl(targetUrl)
-        : null;
-    final initialIndex = resolvedTarget != null
-        ? urls.indexOf(resolvedTarget)
-        : 0;
+    final resolvedTarget = targetUrl != null ? ServerConfig.resolveUrl(targetUrl) : null;
+    final initialIndex = resolvedTarget != null ? urls.indexOf(resolvedTarget) : 0;
     ImageViewerPage.open(
       context,
       urls: urls,
@@ -797,14 +816,16 @@ class _CardDetailPageState extends State<CardDetailPage> {
       );
       if (!mounted) return;
       _showSnack('举报已提交，管理员会尽快处理');
-    } catch (e) {
-      _showSnack('举报提交失败：${describeError(e)}');
+    } catch (_) {
+      _showSnack('举报提交失败，请重试');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: _buildBody(context));
+    return Scaffold(
+      body: _buildBody(context),
+    );
   }
 
   Widget _buildBody(BuildContext context) {
@@ -816,7 +837,7 @@ class _CardDetailPageState extends State<CardDetailPage> {
             padding: const EdgeInsets.only(left: 8),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: AppAlpha.a92),
+                color: scheme.surface.withValues(alpha: 0.92),
                 shape: BoxShape.circle,
               ),
               child: IconButton(
@@ -848,60 +869,105 @@ class _CardDetailPageState extends State<CardDetailPage> {
           leading: leading,
           title: Text(d.name),
           actions: <Widget>[
-            // 举报入口（更多菜单）：可见条件（仅作者 / 有本地库可写）与忙碌态
-            // （导入中 / 复制中）都写成数据，画法交给共享的 rowActionMenu ——
-            // 项内图标 20、间距 12 就是原来手搓 Row 的那两个数字。
-            rowActionMenu(
-              tooltip: '更多',
+            // 举报入口（更多菜单）。
+            PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
-              iconSize: 20,
-              iconGap: 12,
-              actions: <RowAction>[
-                RowAction(
-                  id: 'toggle_hidden',
-                  label: d.isHidden ? '取消隐藏' : '隐藏',
-                  icon: d.isHidden
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  visible: _owner,
-                  enabled: !_hiding,
-                  onSelected: _toggleHidden,
-                ),
+              tooltip: '更多',
+              onSelected: (v) {
+                if (v == 'toggle_hidden') _toggleHidden();
+                if (v == 'delete_card') _deleteCard();
+                if (v == 'copy_link') _copyCardLink();
+                if (v == 'import_ta') _importCard();
+                if (v == 'copy_card') _copyCard();
+                if (v == 'teahouse') _quoteToTeahouse();
+                if (v == 'report') _openReport();
+              },
+              itemBuilder: (_) => <PopupMenuEntry<String>>[
+                if (_owner)
+                  PopupMenuItem<String>(
+                    value: 'toggle_hidden',
+                    enabled: !_hiding,
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          _detail!.isHidden
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(_detail!.isHidden ? '取消隐藏' : '隐藏'),
+                      ],
+                    ),
+                  ),
+                if (_owner)
+                  PopupMenuItem<String>(
+                    value: 'delete_card',
+                    enabled: !_deleting,
+                    child: Row(
+                      children: <Widget>[
+                        Icon(Icons.delete_outline,
+                            size: 20, color: scheme.error),
+                        const SizedBox(width: 12),
+                        Text('删除', style: TextStyle(color: scheme.error)),
+                      ],
+                    ),
+                  ),
                 // 直接导入：只在有本地库可写（社区嵌进主应用）时出现。
-                RowAction(
-                  id: 'import_ta',
-                  label: '导入到本地',
-                  icon: Icons.download_outlined,
-                  visible: widget.cardImporter != null,
-                  enabled: !_copying,
-                  onSelected: _importCard,
-                ),
+                if (widget.cardImporter != null)
+                  PopupMenuItem<String>(
+                    value: 'import_ta',
+                    enabled: !_copying,
+                    child: Row(
+                      children: <Widget>[
+                        Icon(Icons.download_outlined, size: 20),
+                        const SizedBox(width: 12),
+                        const Text('导入到本地'),
+                      ],
+                    ),
+                  ),
                 // 复制：从主按钮挪进菜单（主位让给「导入到本地」）。
-                RowAction(
-                  id: 'copy_card',
-                  label: '复制卡片',
-                  icon: Icons.content_copy,
+                PopupMenuItem<String>(
+                  value: 'copy_card',
                   enabled: !_copying,
-                  onSelected: _copyCard,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.content_copy, size: 20),
+                      const SizedBox(width: 12),
+                      const Text('复制卡片'),
+                    ],
+                  ),
                 ),
-                RowAction(
-                  id: 'copy_link',
-                  label: '复制链接',
-                  icon: Icons.link,
+                PopupMenuItem<String>(
+                  value: 'copy_link',
                   enabled: !_copyingLink,
-                  onSelected: _copyCardLink,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.link, size: 20),
+                      const SizedBox(width: 12),
+                      const Text('复制链接'),
+                    ],
+                  ),
                 ),
-                RowAction(
-                  id: 'teahouse',
-                  label: '引用到茶馆',
-                  icon: Icons.local_cafe_outlined,
-                  onSelected: _quoteToTeahouse,
+                const PopupMenuItem<String>(
+                  value: 'teahouse',
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.local_cafe_outlined, size: 20),
+                      SizedBox(width: 12),
+                      Text('引用到茶馆'),
+                    ],
+                  ),
                 ),
-                RowAction(
-                  id: 'report',
-                  label: '举报',
-                  icon: Icons.flag_outlined,
-                  onSelected: _openReport,
+                const PopupMenuItem<String>(
+                  value: 'report',
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.flag_outlined, size: 20),
+                      SizedBox(width: 12),
+                      Text('举报'),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -914,7 +980,10 @@ class _CardDetailPageState extends State<CardDetailPage> {
                 constraints: BoxConstraints(maxWidth: maxWidth),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: _HeroBanner(detail: d, onTap: _openImageViewer),
+                  child: _HeroBanner(
+                    detail: d,
+                    onTap: _openImageViewer,
+                  ),
                 ),
               ),
             ),
@@ -966,7 +1035,7 @@ class _CardDetailPageState extends State<CardDetailPage> {
               if (d.tags.isNotEmpty || _owner)
                 _TagsSection(
                   tags: d.tags,
-                  statusBadge: _owner ? _ReviewStatusBadges(detail: d) : null,
+                  statusBadge: _owner ? _StatusBadge(detail: d) : null,
                 ),
               _authorSection(),
             ],
@@ -1011,82 +1080,1213 @@ class _CardDetailPageState extends State<CardDetailPage> {
     final u = _detail?.authorUsername;
     if (u == null || u.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => UserProfilePage(username: u)),
+      MaterialPageRoute<void>(
+        builder: (_) => UserProfilePage(username: u),
+      ),
     );
   }
 
   /// 内容区块（简介/人格设定/开场白/对话示例/原始链接），窄屏与宽屏共用。
   ///
   /// [includeTags] 为 true 时包含标签区（窄屏），false 时标签由资料栏展示（宽屏）。
-  /// 内容区块：**描述在这里，画法交给共享的 [DetailSections]**。
-  ///
-  /// 每个区块只声明「有没有内容 / 标题 / 图标 / 自定义 widget」，
-  /// 空值自动不占位（以前是一串 if + 手抄包裹）。
-  List<Widget> _contentSectionChildren(
-    CardDetail d, {
-    required bool includeTags,
-  }) {
+  List<Widget> _contentSectionChildren(CardDetail d, {required bool includeTags}) {
     return <Widget>[
       if (includeTags && (d.tags.isNotEmpty || _owner))
         _TagsSection(
           tags: d.tags,
-          statusBadge: _owner ? _ReviewStatusBadges(detail: d) : null,
+          statusBadge: _owner ? _StatusBadge(detail: d) : null,
         ),
-      ...DetailSections.buildAll(<DetailSectionSpec>[
-        DetailSectionSpec(
-          id: 'intro',
+      if (d.intro.isNotEmpty)
+        _ContentSection(
           icon: Icons.notes_outlined,
           title: '简介',
           body: d.intro,
         ),
-        DetailSectionSpec(
-          id: 'persona',
+      if (d.persona.isNotEmpty)
+        _ContentSection(
           icon: Icons.badge_outlined,
           title: '人格设定',
           body: d.persona,
         ),
-        DetailSectionSpec(
-          id: 'opening',
+      if (d.opening.isNotEmpty)
+        _ContentSection(
           icon: Icons.chat_bubble_outline,
           title: '开场白',
           // 开场白不做强斜体、不加装饰，保持 MDUI 简洁排版。
           body: d.opening,
         ),
-        // 下面三个不是纯文本：对话示例 / 作者注释 / 外链按钮，
-        // 用 custom 挂进去，空值时同样自动不占位。
-        DetailSectionSpec(
-          id: 'dialogue',
-          title: '对话示例',
-          custom: d.dialogue.isEmpty
-              ? null
-              : _DialogueSection(name: d.name, dialogue: d.dialogue),
+      if (d.dialogue.isNotEmpty)
+        _DialogueSection(name: d.name, dialogue: d.dialogue),
+      if (d.authorNote != null && d.authorNote!.isNotEmpty)
+        _AuthorNoteSection(
+          note: d.authorNote!,
+          interval: d.authorNoteInterval,
         ),
-        DetailSectionSpec(
-          id: 'authorNote',
-          title: '作者注释',
-          custom: (d.authorNote == null || d.authorNote!.isEmpty)
-              ? null
-              : _AuthorNoteSection(
-                  note: d.authorNote!,
-                  interval: d.authorNoteInterval,
-                ),
+      if (d.originalLink.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: OutlinedButton.icon(
+            onPressed: () => _openLink(d.originalLink),
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: const Text('原始链接'),
+          ),
         ),
-        DetailSectionSpec(
-          id: 'originalLink',
-          title: '原始链接',
-          custom: d.originalLink.isEmpty
-              ? null
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openLink(d.originalLink),
-                    icon: const Icon(Icons.open_in_new, size: 18),
-                    label: const Text('原始链接'),
-                  ),
-                ),
-        ),
-      ]),
     ];
   }
 }
+
+/// 顶部封面 hero：固定横向 16:9 裁切显示横版封面图（`landscape`），保持简洁，
+/// 不叠加任何渐变/羽化（对齐网页版横幅的干净观感）。点击可全屏查看原图。
+class _HeroBanner extends StatelessWidget {
+  const _HeroBanner({required this.detail, this.onTap});
+
+  final CardDetail detail;
+
+  /// 点击头图回调（打开全屏原图）。
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // 网页版对齐：设了封面焦点才按焦点 cover 裁切填满；未设焦点则完整展示原图。
+    final useFocus = detail.coverEnabled;
+    final focus = useFocus ? _parseFocus(detail.coverFocus) : null;
+    final image = ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ColoredBox(
+          color: scheme.surfaceContainerHighest,
+          child: FadeInNetworkImage(
+            url: ServerConfig.resolveUrl(detail.bannerPath!),
+            fit: useFocus ? BoxFit.cover : BoxFit.contain,
+            alignment: focus ?? Alignment.center,
+            placeholder: ColoredBox(color: scheme.surfaceContainerHighest),
+          ),
+        ),
+      ),
+    );
+    if (onTap == null) return image;
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        children: <Widget>[
+          image,
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.surface.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.zoom_in, size: 14, color: scheme.onSurface),
+                  const SizedBox(width: 4),
+                  Text(
+                    '查看原图',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: scheme.onSurface),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 解析 "x,y" 百分比为 [Alignment]（0,0 左上；100,100 右下），解析失败返回 null。
+  Alignment? _parseFocus(String s) {
+    final parts = s.split(',');
+    if (parts.length != 2) return null;
+    final x = double.tryParse(parts[0].trim());
+    final y = double.tryParse(parts[1].trim());
+    if (x == null || y == null) return null;
+    final ax = ((x / 50) - 1).clamp(-1.0, 1.0).toDouble();
+    final ay = ((y / 50) - 1).clamp(-1.0, 1.0).toDouble();
+    return Alignment(ax, ay);
+  }
+}
+
+/// 资料卡：头像 + 名称/性别/作者/统计，带描边圆角卡片样式（对齐网页版 `.dna-card-profile`）。
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.detail, required this.centered});
+
+  final CardDetail detail;
+
+  /// 宽屏资料栏中居中堆叠展示。
+  final bool centered;
+
+  String _fmtCount(int n) {
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}万';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return '$n';
+  }
+
+  String _shortDate(String iso) {
+    if (iso.length >= 10) return iso.substring(0, 10);
+    return iso;
+  }
+
+  Widget _avatar(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final avatarPath = detail.avatarPath;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        width: 84,
+        height: 84,
+        child: avatarPath != null
+            ? FadeInNetworkImage(
+                url: ServerConfig.resolveUrl(avatarPath),
+                fit: BoxFit.cover,
+                cacheWidth: 160,
+                placeholder: ColoredBox(color: scheme.surfaceContainerHighest),
+              )
+            : ColoredBox(
+                color: scheme.primaryContainer,
+                child: Center(
+                  child: Text(
+                    detail.name.isNotEmpty ? detail.name[0] : '?',
+                    style: theme.textTheme.headlineMedium
+                        ?.copyWith(color: scheme.onPrimaryContainer),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    final chips = <Widget>[
+      if (detail.gender.isNotEmpty)
+        _Chip(
+          label: detail.gender,
+          background: scheme.primaryContainer,
+          foreground: scheme.onPrimaryContainer,
+        ),
+      if (detail.authorName != null && detail.authorName!.isNotEmpty)
+        _Chip(
+          label: detail.authorName!,
+          background: scheme.surfaceContainerHighest,
+          foreground: scheme.onSurfaceVariant,
+          icon: Icons.person_outline,
+        ),
+      if (detail.createdAt.isNotEmpty)
+        _Chip(
+          label: _shortDate(detail.createdAt),
+          background: scheme.surfaceContainerHighest,
+          foreground: scheme.onSurfaceVariant,
+          icon: Icons.calendar_today_outlined,
+        ),
+      if (detail.updatedAt.isNotEmpty &&
+          _shortDate(detail.updatedAt) != _shortDate(detail.createdAt))
+        _Chip(
+          label: '更新 ${_shortDate(detail.updatedAt)}',
+          background: scheme.surfaceContainerHighest,
+          foreground: scheme.onSurfaceVariant,
+          icon: Icons.update_outlined,
+        ),
+    ];
+
+    final metaStyle =
+        theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+
+    // 统计：浏览 / 复制，居中或居左随布局变化。
+    final stats = Row(
+      mainAxisAlignment:
+          centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+      children: <Widget>[
+        Icon(Icons.visibility_outlined,
+            size: 16, color: scheme.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Text(_fmtCount(detail.viewCount), style: metaStyle),
+        const SizedBox(width: 20),
+        Icon(Icons.content_copy, size: 16, color: scheme.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Text(_fmtCount(detail.copyCount), style: metaStyle),
+      ],
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: centered
+          ? Column(
+              children: <Widget>[
+                _avatar(context),
+                const SizedBox(height: 12),
+                Text(
+                  detail.name,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w500),
+                ),
+                if (chips.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: chips,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                stats,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    _avatar(context),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            detail.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: chips,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                stats,
+              ],
+            ),
+    );
+  }
+}
+
+/// 作者板块：单独小板块，展示作者头像/昵称/用户名/角色卡数/粉丝数/关注按钮。
+///
+/// 宽屏布局下置于右侧内容区，窄屏下为单列中的独立卡片。
+class _AuthorSection extends StatelessWidget {
+  const _AuthorSection({
+    required this.username,
+    required this.nickname,
+    required this.avatar,
+    required this.verified,
+    required this.isSponsor,
+    required this.cardCount,
+    required this.followerCount,
+    required this.isFollowing,
+    required this.isSelf,
+    required this.onFollow,
+    this.followBusy = false,
+    this.onTapAuthor,
+  });
+
+  final String username;
+  final String nickname;
+  final String avatar;
+
+  /// 作者是否已认证（昵称旁显示小对勾）。
+  final bool verified;
+
+  /// 作者是否为赞助者（昵称旁显示红星）。
+  final bool isSponsor;
+
+  final int? cardCount;
+  final int? followerCount;
+  final bool isFollowing;
+  final bool isSelf;
+
+  /// 关注操作，点击后触发网络请求。
+  final Future<void> Function() onFollow;
+
+  /// 关注请求进行中（由外层 busy 控制，加载期间按钮显示转圈）。
+  final bool followBusy;
+
+  /// 点击整个作者板块跳转到作者主页。
+  final VoidCallback? onTapAuthor;
+
+  String _fmt(int n) {
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}万';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return '$n';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final name = nickname.isNotEmpty ? nickname : username;
+
+    final card = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              _AuthorAvatar(avatar: avatar, radius: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        UserBadge(
+                          name: name,
+                          isSponsor: isSponsor,
+                          verified: verified,
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '@$username',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (!isSelf)
+                AsyncActionButton(
+                  variant: AsyncButtonVariant.tonal,
+                  enabled: !followBusy,
+                  onPressed: onFollow,
+                  icon: Icon(
+                    isFollowing ? Icons.check : Icons.add,
+                    size: 16,
+                    color: isFollowing ? scheme.onSurfaceVariant : null,
+                  ),
+                  style: isFollowing
+                      ? FilledButton.styleFrom(
+                          backgroundColor: scheme.surfaceContainerHigh,
+                          foregroundColor: scheme.onSurfaceVariant,
+                        )
+                      : null,
+                  child: Text(
+                    isFollowing ? '已关注' : '关注',
+                    style: TextStyle(
+                      color: isFollowing ? scheme.onSurfaceVariant : null,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: <Widget>[
+              _AuthorStat(
+                icon: Icons.collections_bookmark_outlined,
+                label: '角色卡',
+                value: cardCount == null ? '…' : _fmt(cardCount!),
+              ),
+              const SizedBox(width: 24),
+              _AuthorStat(
+                icon: Icons.people_outline,
+                label: '粉丝',
+                value: followerCount == null ? '…' : _fmt(followerCount!),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    // 整个作者板块可点击进入作者主页（由外壳/上层传入回调）。
+    if (onTapAuthor != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: onTapAuthor,
+            borderRadius: BorderRadius.circular(16),
+            child: card,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: card,
+    );
+  }
+}
+
+/// 作者头像（支持 `data:` 或服务器相对路径）。
+class _AuthorAvatar extends StatelessWidget {
+  const _AuthorAvatar({required this.avatar, this.radius = 24});
+
+  final String avatar;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget child;
+    final a = avatar;
+    if (a.isEmpty) {
+      child = Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant);
+    } else if (a.startsWith('data:')) {
+      final comma = a.indexOf(',');
+      final bytes = base64Decode(comma >= 0 ? a.substring(comma + 1) : a);
+      child = Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant),
+      );
+    } else {
+      child = Image.network(
+        ServerConfig.resolveUrl(a),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant),
+      );
+    }
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: scheme.surfaceContainerHighest,
+      child: ClipOval(
+        child: SizedBox(
+          width: radius * 2,
+          height: radius * 2,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// 作者统计小项（图标 + 数值 + 标签）。
+class _AuthorStat extends StatelessWidget {
+  const _AuthorStat({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 16, color: scheme.primary),
+        const SizedBox(width: 5),
+        Text(
+          value,
+          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}
+
+/// 操作栏：点赞 / 收藏（胶囊按钮）。
+class _ActionsBar extends StatelessWidget {
+  const _ActionsBar({required this.detail, required this.page});
+
+  final CardDetail detail;
+  final _CardDetailPageState page;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: <Widget>[
+          // 评论（N）：打开评论区二级弹层（对齐网页版评论抽屉入口）。
+          Expanded(
+            child: FilledButton.tonalIcon(
+              onPressed: page._openComments,
+              icon: const Icon(Icons.chat_bubble_outline, size: 18),
+              label: Text('${detail.commentCount}'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: AsyncActionButton(
+              variant: AsyncButtonVariant.tonal,
+              onPressed: page._toggleLike,
+              icon: Icon(
+                detail.liked ? Icons.favorite : Icons.favorite_outline,
+                size: 18,
+              ),
+              style: FilledButton.styleFrom(
+                foregroundColor: detail.liked ? scheme.error : null,
+                backgroundColor: detail.liked ? scheme.errorContainer : null,
+              ),
+              child: Text('${detail.likeCount}'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: AsyncActionButton(
+              variant: AsyncButtonVariant.tonal,
+              onPressed: page._toggleFavorite,
+              icon: Icon(
+                detail.favorited ? Icons.bookmark : Icons.bookmark_outline,
+                size: 18,
+              ),
+              style: FilledButton.styleFrom(
+                foregroundColor: detail.favorited ? scheme.primary : null,
+                backgroundColor:
+                    detail.favorited ? scheme.primaryContainer : null,
+              ),
+              child: Text('${detail.favoriteCount}'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          // 主按钮：**导入到本地**（社区嵌主应用时）；复制挪进「⋯」菜单。
+          // 没有本地库可写时（独立运行）退回原来的复制按钮。
+          if (page._importer != null)
+            AsyncActionButton(
+              variant: AsyncButtonVariant.tonal,
+              tooltip: '导入到本地',
+              onPressed: page._importCard,
+              icon: const Icon(Icons.download_outlined, size: 18),
+              loadingSize: 18,
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.surfaceContainerHigh,
+                foregroundColor: scheme.onSurfaceVariant,
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size.square(40),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            )
+          else
+            // 复制角色卡：将角色卡 JSON 包写入剪贴板（对齐网页版「复制卡片」）。
+            AsyncActionButton(
+              variant: AsyncButtonVariant.tonal,
+              tooltip: '复制卡片',
+              onPressed: page._copyCard,
+              icon: const Icon(Icons.content_copy, size: 18),
+            loadingSize: 18,
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.surfaceContainerHigh,
+              foregroundColor: scheme.onSurfaceVariant,
+              visualDensity: VisualDensity.compact,
+              minimumSize: const Size.square(40),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 标签区：横向排布的标签胶囊；作者可见时顶部叠加审核状态徽章。
+class _TagsSection extends StatelessWidget {
+  const _TagsSection({required this.tags, this.statusBadge});
+
+  final List<String> tags;
+  final Widget? statusBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (statusBadge != null) ...<Widget>[
+            statusBadge!,
+            const SizedBox(height: 8),
+          ],
+          if (tags.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: tags
+                  .map((t) => _Chip(
+                        label: '#$t',
+                        background:
+                            Theme.of(context).colorScheme.surfaceContainerHigh,
+                        foreground:
+                            Theme.of(context).colorScheme.onSurfaceVariant,
+                      ))
+                  .toList(),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 作者可见的审核状态徽章（对齐网页版 `status_badge`）：
+/// 审核中 / 已通过 / 已拒绝 + 已隐藏。普通访客不展示。
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.detail});
+
+  final CardDetail detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final chips = <Widget>[];
+
+    late final Color bg;
+    late final Color fg;
+    final label = switch (detail.status) {
+      'approved' => '已通过',
+      'rejected' => '已拒绝',
+      _ => '审核中',
+    };
+    if (detail.status == 'approved') {
+      bg = scheme.primaryContainer;
+      fg = scheme.onPrimaryContainer;
+    } else if (detail.status == 'rejected') {
+      bg = scheme.errorContainer;
+      fg = scheme.onErrorContainer;
+    } else {
+      bg = scheme.tertiaryContainer;
+      fg = scheme.onTertiaryContainer;
+    }
+    chips.add(_Chip(label: label, background: bg, foreground: fg));
+
+    if (detail.isHidden) {
+      chips.add(_Chip(
+        label: '已隐藏',
+        background: scheme.surfaceContainerHighest,
+        foreground: scheme.onSurfaceVariant,
+      ));
+    }
+
+    return Wrap(spacing: 8, runSpacing: 8, children: chips);
+  }
+}
+
+/// 内容区块：描边圆角卡片 + 小标题 + 正文。
+class _ContentSection extends StatelessWidget {
+  const _ContentSection({
+    required this.icon,
+    required this.title,
+    required this.body,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Row(
+              children: <Widget>[
+                Icon(icon, size: 16, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurfaceVariant,
+                    letterSpacing: 0.02,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              body,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: AppLineHeight.reading,
+                wordSpacing: 0,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 作者注释（Author's Note）：作者设置的希望模型始终记住/强调的内容。
+///
+/// 仅在卡片设置了作者注释时展示；带「注入间隔」提示（0 表示未启用间隔）。
+class _AuthorNoteSection extends StatelessWidget {
+  const _AuthorNoteSection({required this.note, required this.interval});
+
+  final String note;
+  final int interval;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.push_pin_outlined, size: 16, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '作者注释',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurfaceVariant,
+                    letterSpacing: 0.02,
+                  ),
+                ),
+                if (interval > 0) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: scheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '每 $interval 条注入',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSecondaryContainer,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: scheme.tertiaryContainer.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              note,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: AppLineHeight.reading,
+                wordSpacing: 0,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 对话示例：一问一答的气泡列表。
+class _DialogueSection extends StatelessWidget {
+  const _DialogueSection({required this.name, required this.dialogue});
+
+  final String name;
+  final List<DialogueTurn> dialogue;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.forum_outlined, size: 16, color: scheme.primary),
+              const SizedBox(width: 8),
+              Text(
+                '对话示例',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                  letterSpacing: 0.02,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final turn in dialogue) ...[
+            if (turn.user.isNotEmpty)
+              _ChatBubble(
+                alignLeft: false,
+                text: turn.user,
+                bubbleColor: scheme.primaryContainer,
+                textColor: scheme.onPrimaryContainer,
+              ),
+            if (turn.assistant.isNotEmpty)
+              _ChatBubble(
+                alignLeft: true,
+                text: turn.assistant,
+                bubbleColor: scheme.surfaceContainerHighest,
+                textColor: scheme.onSurface,
+                avatarLabel: name.isNotEmpty ? name[0] : 'AI',
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个对话气泡。
+class _ChatBubble extends StatelessWidget {
+  const _ChatBubble({
+    required this.alignLeft,
+    required this.text,
+    required this.bubbleColor,
+    required this.textColor,
+    this.avatarLabel,
+  });
+
+  final bool alignLeft;
+  final String text;
+  final Color bubbleColor;
+  final Color textColor;
+  final String? avatarLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bubble = Container(
+      constraints: const BoxConstraints(maxWidth: 300),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bubbleColor,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: const Radius.circular(16),
+          bottomLeft: Radius.circular(alignLeft ? 4 : 16),
+          bottomRight: Radius.circular(alignLeft ? 16 : 4),
+        ),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: textColor,
+          height: AppLineHeight.body,
+        ),
+      ),
+    );
+
+    final avatar = avatarLabel != null
+        ? CircleAvatar(
+            radius: 16,
+            backgroundColor: theme.colorScheme.primary,
+            child: Text(
+              avatarLabel!,
+              style: const TextStyle(color: Colors.white, fontSize: AppFontSize.caption),
+            ),
+          )
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment:
+            alignLeft ? MainAxisAlignment.start : MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: alignLeft
+            ? <Widget>[
+                if (avatar != null) ...[avatar, const SizedBox(width: 8)],
+                Flexible(child: bubble),
+              ]
+            : <Widget>[
+                Flexible(child: bubble),
+              ],
+      ),
+    );
+  }
+}
+
+/// 小胶囊标签（性别/作者/日期/标签）。
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    this.icon,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: foreground),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: foreground),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 加载骨架：顶栏返回 + 封面 + 资料/文字条，带 shimmer。
+class _SkeletonBody extends StatelessWidget {
+  const _SkeletonBody({this.leading});
+
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final block = scheme.surfaceContainerHighest;
+    return CustomScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      slivers: <Widget>[
+        SliverAppBar(
+          pinned: true,
+          backgroundColor: scheme.surface,
+          surfaceTintColor: scheme.surfaceTint,
+          leading: leading,
+        ),
+        SliverToBoxAdapter(
+          child: Shimmer(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Container(
+                    width: double.infinity,
+                    height: 220,
+                    decoration: BoxDecoration(
+                      color: block,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: <Widget>[
+                      Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          color: block,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Container(
+                              width: 140,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: block,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              width: 200,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: block,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    height: 80,
+                    decoration: BoxDecoration(
+                      color: block,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      color: block,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 错误态：顶栏返回 + 提示 + 重试。
+class _ErrorBody extends StatelessWidget {
+  const _ErrorBody({
+    required this.leading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final Widget? leading;
+  final String error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return CustomScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      slivers: <Widget>[
+        SliverAppBar(
+          pinned: true,
+          backgroundColor: scheme.surface,
+          surfaceTintColor: scheme.surfaceTint,
+          leading: leading,
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.cloud_off_outlined, size: 40, color: scheme.outline),
+                  const SizedBox(height: 8),
+                  const Text('加载失败'),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Text(
+                      error,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(onPressed: onRetry, child: const Text('重试')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+
 

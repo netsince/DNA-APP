@@ -1,55 +1,163 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/cupertino.dart'; // ignore: unnecessary_import
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
 import 'pages/auth_page.dart';
 import 'pages/chat_page.dart';
 import 'state/app_controller.dart';
+import 'services/proactive_chat_service.dart';
+import 'theme/app_palette.dart';
+import 'widgets/app_backdrop.dart';
 import 'widgets/animated_font_scale.dart';
-import 'theme/app_localizations.dart';
 import 'theme/tokens.dart';
 import 'utils/platform_capabilities.dart';
 import 'island_app/community_preload.dart';
 import 'pages/oobe_page.dart';
-import 'bootstrap_app.dart';
-import 'pages/splash/splash_animations.dart';
+import 'pages/splash/splash_variant.dart';
 import 'pages/splash_page.dart';
 import 'services/resume_service.dart';
 import 'utils/ui_feedback.dart';
 import 'widgets/app_section.dart';
+import 'services/app_icon_service.dart';
+import 'services/auto_backup_service.dart';
 import 'services/openai_service.dart';
 import 'services/settings_service.dart';
 import 'services/ta_service.dart';
+import 'services/web_font_loader.dart';
+import 'services/web_utils.dart';
 import 'services/startup_update_check.dart';
+import 'services/update_notice.dart';
+import 'services/cloud_tts_selftest.dart';
+import 'services/boot_trace.dart';
+import 'services/cloud_tts_service.dart';
+import 'package:dna/widgets/fade_page_transition.dart';
 import 'package:dna/widgets/fit_text.dart';
+import 'package:dna/widgets/glass_quality.dart';
+import 'services/product_version.dart';
+import 'services/chat_vision.dart';
+import 'services/desktop_extras.dart';
+import 'services/perf_mode.dart';
+import 'services/secret_migrator.dart';
+import 'services/vision_caption_service.dart';
+import 'services/window_title.dart';
+import 'services/mem_probe.dart';
 
 Future<void> main() async {
+
   runZonedGuarded(
     () async {
+      BootTrace.mark('start');
       WidgetsFlutterBinding.ensureInitialized();
-
-      // 图片缓存上限：Flutter 默认 1000 张 / 100MB，对聊天场景偏大。
-      // 立绘、头像、表情都是大图，实际一个会话滚一屏也就几十张，
-      // 条目数根本用不满；收窄到 240 张 / 96MB，减少长时间使用后的
-      // 内存与显存占用，字节上限基本不动以免误伤大图缓存。
+      BootTrace.mark('binding');
+      // 图片缓存上限：默认值（1000 张 / 100MB）对聊天场景偏大，
+      // 收窄到 240 张 / 96MB，减少长时间使用后的内存与显存占用。
       PaintingBinding.instance.imageCache
         ..maximumSize = 240
         ..maximumSizeBytes = 96 << 20;
+      _installCrashLog();
+      // 帧耗时采样（可选）：DNA_FRAME_LOG=1 时把每帧 build/raster 毫秒追加到
+      // %TEMP%\dna_frames.log，用来客观判断"滑动/切换卡不卡"，而不是靠感觉。
+      if (Platform.environment['DNA_FRAME_LOG'] == '1') {
+        final File frameLog = File(
+          '${Directory.systemTemp.path}\\dna_frames.log',
+        );
+        try {
+          frameLog.writeAsStringSync('', flush: true);
+        } catch (_) {}
+        // 首帧之后把视口参数也记一行：判断"到底是逻辑尺寸被放大还是
+        // 真的画得很慢"，DPR 与物理尺寸是关键。
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          try {
+            final ui.FlutterView view =
+                WidgetsBinding.instance.platformDispatcher.views.first;
+            frameLog.writeAsStringSync(
+              'viewport physical=${view.physicalSize.width}x'
+              '${view.physicalSize.height} dpr=${view.devicePixelRatio}\n',
+              mode: FileMode.append,
+              flush: true,
+            );
+          } catch (_) {}
+        });
+        SchedulerBinding.instance.addTimingsCallback((
+          List<FrameTiming> timings,
+        ) {
+          final StringBuffer sb = StringBuffer();
+          for (final FrameTiming t in timings) {
+            sb.writeln(
+              '${DateTime.now().toIso8601String()} '
+              'build=${(t.buildDuration.inMicroseconds / 1000).toStringAsFixed(1)} '
+              'raster=${(t.rasterDuration.inMicroseconds / 1000).toStringAsFixed(1)} '
+              'total=${(t.totalSpan.inMicroseconds / 1000).toStringAsFixed(1)}',
+            );
+          }
+          try {
+            frameLog.writeAsStringSync(
+              sb.toString(),
+              mode: FileMode.append,
+              flush: true,
+            );
+          } catch (_) {}
+        });
+      }
+      // 云端语音合成开关要尽早加载：聊天页首帧就据此决定是否显示朗读按钮。
+      await CloudTtsService.instance.load();
+      // 玻璃画质（高=shader 真折射 / 中=几何 / 关）在首帧前读出来。
+      await GlassQualityStore.instance.load();
+      await GlassQualityStore.instance.loadIntensity();
+      // 桌面端版本号放 prefs（exe 的 VERSIONINFO 改不了）。
+      await ProductVersion.load();
+      // 老机器/低端机：玻璃退化为纯色，省掉大量 draw 与离屏。
+      // 先把明文密钥就地加密，后面的服务读到的都是解密后的值。
+      await ChatVision.load();
+      await DesktopExtras.load();
+      await SplashVariant.load();
+      await SecretMigrator.runIfNeeded();
+      await PerfMode.load();
+      await VisionCaptionService.instance.load();
+      // 桌面窗口标题（runner 烧死的 "dna" 改不了，运行时改）。
+      unawaited(WindowTitle.setAppName('DNA ULTRA'));
+      // 内存探针（仅 DNA_MEM_LOG=1 时生效）。
+      // 图片缓存上限：默认 100MB/1000 条在长会话里会一直涨。
+      PaintingBinding.instance.imageCache
+        ..maximumSizeBytes = 48 * 1024 * 1024
+        ..maximumSize = 120;
+      // 桌面增强：Ctrl+Alt+D 唤回窗口。
+      DesktopExtras.startHotkeyWatcher();
+      MemProbe.startIfRequested();
+      WidgetsBinding.instance.addObserver(_CacheReleaser());
+      BootTrace.mark('cloudtts');
+      // 自检钩子：仅在 DNA_TTS_SELFTEST 环境变量存在时运行。
+      unawaited(CloudTtsSelfTest.runIfRequested());
 
       final controller = AppController(
         settingsService: SettingsService(),
         openAiService: OpenAiService(),
         taService: TaService(),
       );
-      // 注意：这里**不再** await controller.initialize()。
-      // 数据初始化挪到 BootstrapApp 里与开场动画并行 —— 否则窗口要等初始化跑完
-      // 才出现（实测 8.5–9 秒空窗），动画还没播就已经过去大半。
-      FlutterError.onError = (FlutterErrorDetails details) {
-        FlutterError.presentError(details);
-      };
+      await controller.initialize();
+      BootTrace.mark('controller');
+      unawaited(ProactiveChatService.instance.init(controller));
+
+      // 每日自动备份：首次进入应用时在后台静默执行（失败不影响启动）。
+      // Web 无文件系统，跳过。
+      if (!kIsWeb) {
+        unawaited(AutoBackupService.maybeBackup(controller));
+      } else {
+        // Web：应用已保存的浏览器标签页图标，并异步加载中文字体。
+        unawaited(
+          setBrowserFavicon(
+            AppIconService.optionForKey(controller.settings.appIcon).assetPath,
+          ),
+        );
+        unawaited(WebFontLoader.load());
+      }
+
       ErrorWidget.builder = (FlutterErrorDetails details) {
         return Material(
           child: Center(
@@ -64,7 +172,8 @@ Future<void> main() async {
         );
       };
 
-      runApp(BootstrapApp(controller: controller));
+      runApp(DnaApp(controller: controller));
+      WidgetsBinding.instance.addPostFrameCallback((_) => BootTrace.mark('firstFrame'));
     },
     (Object error, StackTrace stackTrace) {
       debugPrint('Uncaught zone error: $error\n$stackTrace');
@@ -73,16 +182,9 @@ Future<void> main() async {
 }
 
 class DnaApp extends StatefulWidget {
-  const DnaApp({
-    super.key,
-    required this.controller,
-    this.skipSplash = false,
-  });
+  const DnaApp({super.key, required this.controller});
 
   final AppController controller;
-
-  /// 开场动画已在 [BootstrapApp] 里播过：直接进主界面。
-  final bool skipSplash;
 
   static const Color _fallbackSeed = AppColors.seed;
 
@@ -94,12 +196,12 @@ class _DnaAppState extends State<DnaApp> {
   @override
   void initState() {
     super.initState();
-    widget.controller.settingsChanges.addListener(_onSettingsChanged);
+    widget.controller.addListener(_onSettingsChanged);
   }
 
   @override
   void dispose() {
-    widget.controller.settingsChanges.removeListener(_onSettingsChanged);
+    widget.controller.removeListener(_onSettingsChanged);
     super.dispose();
   }
 
@@ -118,8 +220,16 @@ class _DnaAppState extends State<DnaApp> {
 
   @override
   Widget build(BuildContext context) {
-    final String accentMode = widget.controller.settings.accentMode;
-    final int? customAccentColor = widget.controller.settings.customAccentColor;
+    // 先把自定义界面配色写进全局表面令牌，再据此构建 ThemeData。
+    final settings = widget.controller.settings;
+    AppPalette.resolve(
+      key: settings.paletteKey,
+      customCanvas: settings.customCanvasColor,
+      customGlass: settings.customGlassColor,
+    ).apply();
+
+    final String accentMode = settings.accentMode;
+    final int? customAccentColor = settings.customAccentColor;
 
     if (accentMode == 'custom') {
       // 自定义：用用户指定颜色作为种子，统一生成整套 Material 3 配色。
@@ -139,36 +249,19 @@ class _DnaAppState extends State<DnaApp> {
 
     // 自动：主界面跟随系统动态取色（Monet），取不到则用默认种子色。
     return DynamicColorBuilder(
-      // dynamic_color 插件回调给的是 **Flutter 自带**的 ColorScheme，而应用的
-      // Material 来自 material_ui 包（Flutter 3.50 起把 Material 拆成独立包，
-      // 两者的 ColorScheme 是不同的类，不能直接赋值）。
-      // 用动态配色的 primary 当种子重算一套：Material You 本来就是从种子色
-      // 推导整套色板，观感一致；逐字段搬运做不到（material_ui 的构造参数是
-      // 私有字段，外部无法按名赋值）。
-      // 参数类型由 DynamicColorBuilder 推断（来自 Flutter 自带的 ColorScheme），
-      // 不显式标注就不用 import 那个已弃用的 material.dart。
-      builder: (lightDynamic, darkDynamic) {
-        if (lightDynamic != null || darkDynamic != null) {
-          final Color dynamicSeed = (lightDynamic ?? darkDynamic)!.primary;
-          return _buildMaterialApp(
+      builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
+        final ColorScheme lightColorScheme =
+            lightDynamic ??
             ColorScheme.fromSeed(
-              seedColor: dynamicSeed,
+              seedColor: DnaApp._fallbackSeed,
               brightness: Brightness.light,
-            ),
+            );
+        final ColorScheme darkColorScheme =
+            darkDynamic ??
             ColorScheme.fromSeed(
-              seedColor: dynamicSeed,
+              seedColor: DnaApp._fallbackSeed,
               brightness: Brightness.dark,
-            ),
-          );
-        }
-        final ColorScheme lightColorScheme = ColorScheme.fromSeed(
-          seedColor: DnaApp._fallbackSeed,
-          brightness: Brightness.light,
-        );
-        final ColorScheme darkColorScheme = ColorScheme.fromSeed(
-          seedColor: DnaApp._fallbackSeed,
-          brightness: Brightness.dark,
-        );
+            );
         return _buildMaterialApp(lightColorScheme, darkColorScheme);
       },
     );
@@ -179,11 +272,8 @@ class _DnaAppState extends State<DnaApp> {
     ColorScheme darkColorScheme,
   ) {
     return MaterialApp(
-      title: 'Duet Nurturing Ally',
+      title: 'DNA ULTRA',
       debugShowCheckedModeBanner: false,
-      // 跟随系统语言：locale 不设，由 supportedLocales 决定能落到哪些语言。
-      localizationsDelegates: kLocalizationsDelegates,
-      supportedLocales: kSupportedLocales,
       themeMode: _resolveThemeMode(widget.controller.settings.themeMode),
       theme: _buildTheme(lightColorScheme, _fontFamily),
       darkTheme: _buildTheme(darkColorScheme, _fontFamily),
@@ -195,14 +285,22 @@ class _DnaAppState extends State<DnaApp> {
       //
       // 换档时由 AnimatedFontScale 把倍率插值过去（字是"长"过去的，
       // 不是"跳"过去的）；静止时不产生任何额外覆盖。
-      builder: (BuildContext context, Widget? child) => AnimatedFontScale(
-        step: widget.controller.settings.fontSizeStep,
-        child: child ?? const SizedBox.shrink(),
+      // 全局画布：所有页面共享一层深色渐变底，玻璃卡片才有"浮起来"的层次。
+      builder: (BuildContext context, Widget? child) => GlassBackdrop(
+        child: AppBackdrop(
+          imageRef: widget.controller.settings.chatBackgroundRef,
+          // 透明路由（图标飞行 / 容器变换）要自己铺一层同款画布，
+          // 否则落定后会透出上一页的文字（两页重影）。
+          child: AppCanvas(
+            imageRef: widget.controller.settings.chatBackgroundRef,
+            child: AnimatedFontScale(
+              step: widget.controller.settings.fontSizeStep,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
       ),
-      home: AppRoot(
-        controller: widget.controller,
-        skipSplash: widget.skipSplash,
-      ),
+      home: AppRoot(controller: widget.controller),
     );
   }
 
@@ -221,15 +319,41 @@ class _DnaAppState extends State<DnaApp> {
   /// 500),后者根治「中英混排跳字体」「假粗」「跨平台不一致」三个问题,
   /// 代价是不跟随系统主题字体。两者在「设置 → 界面与显示 → 字体」里切换。
   static ThemeData _buildTheme(ColorScheme cs, String? fontFamily) {
+    // 「深色玻璃」：深色模式把 Material 表面族整体压深，让半透明玻璃卡片
+    // 浮在近黑画布上；浅色模式用冷调灰白画布兜底。
+    final bool isDark = cs.brightness == Brightness.dark;
+    final ColorScheme surface = isDark
+        ? cs.copyWith(
+            surface: AppSurfaces.canvasDark,
+            onSurface: AppSurfaces.inkPrimary,
+            onSurfaceVariant: AppSurfaces.inkSecondary,
+            surfaceContainerLowest: AppSurfaces.surfaceContainerLowest,
+            surfaceContainerLow: AppSurfaces.surfaceContainerLow,
+            surfaceContainer: AppSurfaces.surfaceContainer,
+            surfaceContainerHigh: AppSurfaces.surfaceContainerHigh,
+            surfaceContainerHighest: AppSurfaces.surfaceContainerHighest,
+            outlineVariant: AppSurfaces.outlineVariant,
+          )
+        : cs.copyWith(surface: AppSurfaces.canvasLight);
     final ThemeData base = ThemeData(
       colorScheme: cs,
       useMaterial3: true,
       fontFamily: fontFamily,
     );
     return ThemeData(
-      colorScheme: cs,
+      colorScheme: surface,
       useMaterial3: true,
       fontFamily: fontFamily,
+      // 内置思源黑体做了子集化（常用 CJK + 拉丁 + 假名 + 符号），
+      // 遇到子集外的生僻字时回落系统字体，避免缺字。
+      fontFamilyFallback: const <String>[
+        'Microsoft YaHei UI',
+        'PingFang SC',
+        'sans-serif',
+      ],
+      // 底色由 AppBackdrop 统一画（纯渐变 / 用户背景图）。
+      // 这里必须透明，否则不透明的画布会把背景图整块盖掉。
+      scaffoldBackgroundColor: Colors.transparent,
 
       // 桌面端:控件按鼠标操作收紧一档(触屏保持标准密度)。
       // 桌面上指针比手指精确得多,标准密度的行高与内边距偏松,
@@ -239,31 +363,39 @@ class _DnaAppState extends State<DnaApp> {
           : VisualDensity.standard,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.android: AppFadePageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
         },
       ),
 
       // 卡片:扁平 + 细描边(全局统一,替代各页面 235 处手写样式)。
-      // 卡片改用 M3 的表面色阶表达层级（卡片 surfaceContainerLow、页面 surface），
-      // 不再靠 1px 描边分区 —— 描边是 Web 卡片的语言。
+      // 卡片：玻璃层——半透明白色填充 + 1px 高光描边。
       cardTheme: CardThemeData(
         elevation: AppElevation.flat,
         margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-        color: cs.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.mdAll),
+        color: isDark ? AppSurfaces.glassFill : AppSurfaces.glassFillLight,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.mdAll,
+          side: BorderSide(
+            color:
+                isDark ? AppSurfaces.glassBorder : AppSurfaces.glassBorderLight,
+            width: 1,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
       ),
 
-      // 应用栏:无阴影、左对齐标题;内容滚到栏下方时抬一档色阶(scrolled-under),
-      // 让"内容在栏下面滚"这件事看得出来。
+      // 应用栏:无阴影、左对齐标题。
       appBarTheme: AppBarTheme(
         elevation: AppElevation.flat,
-        scrolledUnderElevation: 3,
+        scrolledUnderElevation: AppElevation.flat,
         centerTitle: false,
-        backgroundColor: cs.surface,
-        foregroundColor: cs.onSurface,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: surface.onSurface,
       ),
 
       // 列表项:保持 Material 默认密度(此前 minVerticalPadding 被设为 8、
@@ -273,18 +405,25 @@ class _DnaAppState extends State<DnaApp> {
       // 输入框:统一圆角与内边距,使用描边风格而非填充。
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: cs.surfaceContainerLowest,
+        fillColor:
+            isDark ? AppSurfaces.glassFillWeak : AppSurfaces.glassFillLight,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
           vertical: AppSpacing.md,
         ),
         border: OutlineInputBorder(
           borderRadius: AppRadius.smAll,
-          borderSide: AppBorder.card(cs),
+          borderSide: BorderSide(
+            color:
+                isDark ? AppSurfaces.glassBorder : AppSurfaces.glassBorderLight,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.smAll,
-          borderSide: AppBorder.card(cs),
+          borderSide: BorderSide(
+            color:
+                isDark ? AppSurfaces.glassBorder : AppSurfaces.glassBorderLight,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.smAll,
@@ -302,7 +441,9 @@ class _DnaAppState extends State<DnaApp> {
 
       // 分割线:统一颜色。
       dividerTheme: DividerThemeData(
-        color: AppBorder.color(cs),
+        color: isDark
+            ? AppSurfaces.glassBorderSoft
+            : AppSurfaces.glassBorderLight,
         thickness: 1,
         space: 1,
       ),
@@ -315,17 +456,38 @@ class _DnaAppState extends State<DnaApp> {
 
       // 对话框:统一圆角。
       dialogTheme: DialogThemeData(
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.mdAll),
+        backgroundColor:
+            isDark ? AppSurfaces.glassFillStrong : AppSurfaces.glassFillLight,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.mdAll,
+          side: BorderSide(
+            color:
+                isDark ? AppSurfaces.glassBorder : AppSurfaces.glassBorderLight,
+          ),
+        ),
       ),
 
       // 底部抽屉:统一顶部圆角。
-      bottomSheetTheme: const BottomSheetThemeData(
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.topRounded),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor:
+            isDark ? AppSurfaces.glassFillStrong : AppSurfaces.glassFillLight,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.topRounded),
       ),
 
       // 弹窗菜单:统一圆角。
       popupMenuTheme: PopupMenuThemeData(
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
+        color:
+            isDark ? AppSurfaces.glassFillStrong : AppSurfaces.glassFillLight,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.smAll,
+          side: BorderSide(
+            color:
+                isDark ? AppSurfaces.glassBorder : AppSurfaces.glassBorderLight,
+          ),
+        ),
       ),
 
       // 文字层级:把 Material 默认字号重映射到项目自己的 6 档字号阶。
@@ -352,47 +514,88 @@ class _DnaAppState extends State<DnaApp> {
   /// | `labelLarge`     | 14 | 按钮文字                   |
   /// | `labelMedium`    | 12 | 次要标签                   |
   /// | `labelSmall`     | 11 | 极小标注(时间戳、角标)     |
-  /// 按 [AppFontSize] 六档重映射 Material `TextTheme`。
-  ///
-  /// 实现已下沉到 [AppTextStyles.buildTextTheme] ——主程序与社区共用同一份，
-  /// 否则两边对同一个 `titleLarge` 会得到 16 和 22 两种字号。
-  static TextTheme _buildTextTheme(TextTheme base) =>
-      AppTextStyles.buildTextTheme(base);
+  static TextTheme _buildTextTheme(TextTheme base) {
+    // 字重只用 400 / 500(内置字体的两个真实字重),禁止 w600/w700 合成加粗。
+    // 行高按中文阅读优化:标题紧凑(1.35)、正文宽松(1.55)。
+    const double hTitle = AppLineHeight.title;
+    const double hBody = AppLineHeight.body;
+    return base.copyWith(
+      // 大标题 24
+      headlineMedium: base.headlineMedium?.copyWith(
+        fontSize: AppFontSize.headline,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      // 页面标题 20
+      headlineSmall: base.headlineSmall?.copyWith(
+        fontSize: AppFontSize.title,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      // 小标题 16(此前为 22,是"字号过大"的主因)
+      titleLarge: base.titleLarge?.copyWith(
+        fontSize: AppFontSize.subtitle,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      titleMedium: base.titleMedium?.copyWith(
+        fontSize: AppFontSize.subtitle,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      titleSmall: base.titleSmall?.copyWith(
+        fontSize: AppFontSize.body,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      // 正文
+      bodyLarge: base.bodyLarge?.copyWith(
+        fontSize: AppFontSize.subtitle,
+        height: hBody,
+      ),
+      bodyMedium: base.bodyMedium?.copyWith(
+        fontSize: AppFontSize.body,
+        height: hBody,
+      ),
+      bodySmall: base.bodySmall?.copyWith(
+        fontSize: AppFontSize.caption,
+        height: hBody,
+      ),
+      // 标签
+      labelLarge: base.labelLarge?.copyWith(
+        fontSize: AppFontSize.body,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      labelMedium: base.labelMedium?.copyWith(
+        fontSize: AppFontSize.caption,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+      labelSmall: base.labelSmall?.copyWith(
+        fontSize: AppFontSize.tiny,
+        fontWeight: AppWeight.medium,
+        height: hTitle,
+      ),
+    );
+  }
 }
 
 class AppRoot extends StatefulWidget {
-  const AppRoot({
-    super.key,
-    required this.controller,
-    this.skipSplash = false,
-  });
+  const AppRoot({super.key, required this.controller});
 
   final AppController controller;
-
-  /// 开场动画已由启动外壳播过。
-  final bool skipSplash;
 
   @override
   State<AppRoot> createState() => _AppRootState();
 }
 
 class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
-  /// 本次启动实际要播的开场动画。
-  ///
-  /// 不是直接读设置里的 id：引导没走完时一律用首次启动的动画
-  /// （见 [effectiveSplashAnimation]）。渲染与「要不要遮挡主界面」都看它，
-  /// 才不会出现「遮罩按设置判断、动画按另一套判断」的错位。
-  SplashAnimationSpec get _splashSpec => effectiveSplashAnimation(
-        storedId: widget.controller.settings.splashAnimation,
-        completedOobe: widget.controller.settings.completedOobe,
-      );
-
   bool _showSplash = true;
   bool _showHome = false;
   bool _requireAuth = false;
   bool _authPassed = false;
   bool _hasBeenPaused = false;
-
   DateTime? _pausedTime;
 
   /// 本次冷启动是否已经尝试过「自动继续上次聊天」。
@@ -418,13 +621,16 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     _requireAuth =
         PlatformCapabilities.biometricAuthSupported &&
         widget.controller.settings.requireAuthForApp;
-    // 开场动画：BootstrapApp 已经播过就直接进主界面；否则按设置播。
-    // 'none' 表示不播。
-    _showSplash = !widget.skipSplash && _splashSpec.enabled;
-    widget.controller.settingsChanges.addListener(_onControllerChanged);
+    _showSplash = widget.controller.settings.showSplashAnimation;
+    widget.controller.addListener(_onControllerChanged);
     // 启动后检查一次更新（可在「高级 → setupdatepage」关闭）。
     // 放在首帧之后发起，不阻塞启动。
     StartupUpdateCheck.schedule(context, widget.controller);
+    // 主界面那颗更新按钮的状态中枢：首帧之后静默查一次。
+    // 失败不打扰（按钮不出现就行），30 分钟内不重复打网络。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(UpdateNotice.instance.refresh());
+    });
     // 社区（岛）的隐藏预热：首屏之后在后台把岛的初始化与「推荐」首屏数据
     // 做掉，用户点「社区」时不再转圈。关闭社区时不预热。
     _scheduleCommunityPreload();
@@ -526,6 +732,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       _hasBeenPaused = true;
       debugPrint('Lifecycle: App paused at $_pausedTime');
     } else if (state == AppLifecycleState.resumed) {
+      // 切回前台顺手再查一次更新（内部有 30 分钟闸门，不会频繁打网络）。
+      unawaited(UpdateNotice.instance.refresh());
       // 只有真正从后台切回前台（之前执行过paused）才需要验证
       if (_hasBeenPaused && _requireAuth && _authPassed) {
         debugPrint(
@@ -641,10 +849,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     final String? saved = await resume.lastConversationId();
     final ResumeTarget? target = resolveResumeTarget(
       conversationId: saved,
-      // 必须是「全部会话」：指针是打开聊天页时无条件记下的，
-      // 群聊也会被记。只传单聊列表的话，群聊永远查不到 →
-      // 下面那段会当作「会话已删」把指针清掉，群聊自动续玩彻底失效。
-      conversations: widget.controller.allConversations,
+      conversations: widget.controller.conversations,
       tas: widget.controller.tas,
     );
     if (!mounted) return;
@@ -694,7 +899,6 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       child: _showSplash
           ? SplashPage(
               key: const ValueKey<bool>(true),
-              animation: _splashSpec,
               onComplete: _onSplashComplete,
             )
           : IndexedStack(
@@ -750,5 +954,51 @@ class _WebNoticeItem extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// 崩溃落盘：桌面端没有崩溃上报，用户截图 + 日志是唯一可诊断路径。
+/// 写到 `%TEMP%\dna_crash.log`，超过 512KB 轮转成 .1（只保留一份旧的）。
+void _installCrashLog() {
+  final previous = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    previous?.call(details);
+    _appendCrashLog(
+      'FlutterError: ${details.exceptionAsString()}\n${details.stack ?? ''}',
+    );
+  };
+  ui.PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    _appendCrashLog('Uncaught: $error\n$stack');
+    return false;
+  };
+}
+
+void _appendCrashLog(String text) {
+  if (kIsWeb) return;
+  try {
+    final String temp = Directory.systemTemp.path;
+    final File file = File('$temp\\dna_crash.log');
+    if (file.existsSync() && file.lengthSync() > 512 * 1024) {
+      file.renameSync('$temp\\dna_crash.log.1');
+    }
+    file.writeAsStringSync(
+      '[${DateTime.now().toIso8601String()}] $text\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  } catch (_) {}
+}
+
+/// 应用切到后台/失焦时释放图片缓存与玻璃抓图缓冲，回来再按需重建。
+class _CacheReleaser with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+    }
   }
 }

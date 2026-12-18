@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../models/ta.dart';
 import '../services/image_storage.dart';
@@ -42,11 +42,10 @@ class GroupAvatar extends StatelessWidget {
                 final ImageProvider? provider =
                     ImageStorage.instance.providerFor(ta, 'square');
                 if (provider != null) {
-                  // 使用 ResizeImage 限制图片解码大小（Image widget 本身无 cache 参数）。
-                  // 只限宽度：两边都传会把图拉伸成正方形。
+                  // 使用 ResizeImage 限制图片解码大小（Image widget 本身无 cache 参数）
                   final ImageProvider resized = ResizeImage.resizeIfNeeded(
                     half.toInt() * 2,
-                    null,
+                    half.toInt() * 2,
                     provider,
                   );
                   return Image(

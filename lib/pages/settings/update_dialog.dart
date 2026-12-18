@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:dna/services/update_service.dart';
@@ -84,10 +85,10 @@ class UpdateDialog extends StatelessWidget {
                 constraints: const BoxConstraints(maxHeight: 240),
                 padding: AppInsets.card,
                 decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: AppAlpha.a40),
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
                   borderRadius: AppRadius.smAll,
                   border: Border.all(
-                      color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
+                      color: cs.outlineVariant.withValues(alpha: 0.5)),
                 ),
                 child: SelectableText(
                   info.changelog.trim().isEmpty

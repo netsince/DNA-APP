@@ -12,7 +12,7 @@ import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/theme/font_scale.dart';
 import 'package:dna/widgets/fit_text.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,10 +37,6 @@ class _FakeHive extends HiveService {
  Future<List<World>> getWorlds() async => <World>[];
  @override
  Future<List<Conversation>> getConversations() async => conversations;
- @override
- Future<List<String>> getConversationManualOrder() async => <String>[];
- @override
- Future<void> saveConversationManualOrder(List<String> order) async {}
  @override
  Future<void> upsertConversation(Conversation conversation) async {}
 }
@@ -144,7 +140,7 @@ void main() {
 
  testWidgets('设置页里的正文行高随字号增长（按行量，不按整页求和）', (WidgetTester tester) async {
  //视口开高一点：设置页是 ListView（懒构建），窗口太矮时那一段可能压根没建出来。
- tester.view.physicalSize = const Size(390,2000);
+ tester.view.physicalSize = const Size(390,4000);
  tester.view.devicePixelRatio =1.0;
  addTearDown(tester.view.reset);
  final AppController c = await boot();
@@ -161,7 +157,7 @@ void main() {
  (Widget w) =>
  w is Text &&
  w.data != null &&
- w.data!.startsWith('只占下半屏'),
+ w.data!.startsWith('聊天只占下半屏'),
  );
  expect(line, findsWidgets, reason: '没找到取样行');
  return tester.getSize(line.first).height;

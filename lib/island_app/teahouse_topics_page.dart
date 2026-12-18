@@ -1,15 +1,11 @@
-import 'package:material_ui/material_ui.dart';
-import '../theme/tokens.dart';
+import 'package:flutter/material.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/island_app/utils/post_like_fav.dart';
+import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/models/teapost.dart';
 import 'package:dna/island_app/teahouse_post_page.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/widgets/refreshable.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/teahouse_post_tile.dart';
 import 'package:dna/island_app/widgets/state_views.dart';
-import 'package:dna/widgets/wide_body.dart';
-import 'package:dna/widgets/paged_controller.dart';
 
 /// 茶馆话题列表（GET /teahouse/topics）。
 class TeahouseTopicsPage extends StatefulWidget {
@@ -46,8 +42,7 @@ class _TeahouseTopicsPageState extends State<TeahouseTopicsPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        // 人话前缀 + 原始原因：只留一句「请稍后重试」会把真正的原因丢掉。
-        _error = '话题加载失败：${describeError(e)}';
+        _error = '$e';
       });
     }
   }
@@ -74,38 +69,36 @@ class _TeahouseTopicsPageState extends State<TeahouseTopicsPage> {
       body: _loading
           ? const LoadingState()
           : _error != null
-          ? ErrorState(message: _error!, onRetry: _load)
-          : _topics.isEmpty
-          ? const EmptyState(icon: Icons.tag, title: '暂无话题')
-          : AppRefreshIndicator(
-              onRefresh: _load,
-              child: ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: wideInset(
-                    MediaQuery.sizeOf(context).width,
-                    maxWidth: WideContent.reading.maxWidth,
-                  ),
-                ),
-                itemCount: _topics.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, color: scheme.outlineVariant),
-                itemBuilder: (context, i) {
-                  final t = _topics[i];
-                  final name = (t['name'] ?? '').toString();
-                  final count = (t['post_count'] as num?)?.toInt() ?? 0;
-                  return ListTile(
-                    leading: CircleAvatar(
-                      child: Text(name.isNotEmpty ? name[0] : '#'),
+              ? ErrorState(message: _error!, onRetry: _load)
+              : _topics.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.tag,
+                      title: '暂无话题',
+                    )
+                  : AppRefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: _topics.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: scheme.outlineVariant),
+                        itemBuilder: (context, i) {
+                          final t = _topics[i];
+                          final name = (t['name'] ?? '').toString();
+                          final count =
+                              (t['post_count'] as num?)?.toInt() ?? 0;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              child: Text(name.isNotEmpty ? name[0] : '#'),
+                            ),
+                            title: Text(name),
+                            subtitle: Text('$count 帖'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _openTopic(t),
+                          );
+                        },
+                      ),
                     ),
-                    title: Text(name),
-                    subtitle: Text('$count 帖'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openTopic(t),
-                  );
-                },
-              ),
-            ),
     );
   }
 }
@@ -125,123 +118,173 @@ class TeahouseTopicPage extends StatefulWidget {
   State<TeahouseTopicPage> createState() => _TeahouseTopicPageState();
 }
 
-class _TeahouseTopicPageState extends State<TeahouseTopicPage>
-    with PostLikeFavMixin<TeahouseTopicPage> {
+class _TeahouseTopicPageState extends State<TeahouseTopicPage> {
+  List<TeaPost> _posts = const <TeaPost>[];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _page = 1;
+  String? _error;
   final ScrollController _scrollController = ScrollController();
-
-  /// 分页状态（加载中 / 加载更多 / 有没有下一页 / 页码 / 错误）交给共享
-  /// [PagedController]；本页只提供「怎么取一页」。
-  late final PagedController<TeaPost> _paged = PagedController<TeaPost>(
-    fetch: (int page) async {
-      final r = await ApiClient.instance.getTeahouseTopicPosts(
-        widget.topicId,
-        page: page,
-      );
-      return PagedResult<TeaPost>(
-        items: r.items
-            .map((Map<String, dynamic> e) => TeaPost.fromJson(e))
-            .toList(),
-        hasMore: r.hasNext,
-      );
-    },
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-    firstLoadError: '帖子加载失败，请稍后重试',
-  );
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _paged.refresh();
+    _reload();
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _paged.dispose();
     super.dispose();
   }
 
   void _onScroll() {
     if (_scrollController.position.extentAfter < 300) {
-      _paged.loadMore();
+      _loadMore();
+    }
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _noMore = false;
+    });
+    try {
+      final r = await ApiClient.instance
+          .getTeahouseTopicPosts(widget.topicId, page: 1);
+      if (!mounted) return;
+      setState(() {
+        _posts = r.items.map((e) => TeaPost.fromJson(e)).toList();
+        _page = 1;
+        _loading = false;
+        _noMore = !r.hasNext;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || _noMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final r = await ApiClient.instance
+          .getTeahouseTopicPosts(widget.topicId, page: _page + 1);
+      if (!mounted) return;
+      setState(() {
+        _posts = <TeaPost>[..._posts, ...r.items.map((e) => TeaPost.fromJson(e))];
+        _page += 1;
+        _loadingMore = false;
+        if (!r.hasNext) _noMore = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
   void _openPost(int postId) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => TeahousePostPage(postId: postId)),
+      MaterialPageRoute<void>(
+        builder: (_) => TeahousePostPage(postId: postId),
+      ),
     );
   }
 
+  bool get _loggedIn => AuthSession.instance.isLoggedIn;
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
+  }
 
   void _updatePost(int id, TeaPostStats Function(TeaPostStats) change) {
-    final int i = _paged.items.indexWhere((TeaPost p) => p.idInt == id);
-    if (i < 0) return;
     setState(() {
-      _paged.items[i] = _paged.items[i].copyWith(
-        stats: change(_paged.items[i].stats),
-      );
+      _posts = _posts
+          .map((p) => p.idInt == id ? p.copyWith(stats: change(p.stats)) : p)
+          .toList();
     });
   }
 
-  @override
-  void onPostLikeResult(int postId, ({bool liked, int count}) result) {
-    _updatePost(
-      postId,
-      (s) => s.copyWith(liked: result.liked, likeCount: result.count),
-    );
+  Future<void> _toggleLike(int postId) async {
+    if (!_loggedIn) {
+      _snack('请先登录后再点赞');
+      return;
+    }
+    try {
+      final r = await ApiClient.instance.toggleTeahouseLike(postId);
+      if (!mounted) return;
+      _updatePost(postId, (s) => s.copyWith(liked: r.liked, likeCount: r.count));
+    } catch (_) {
+      _snack('操作失败，请重试');
+    }
   }
 
-  @override
-  void onPostFavoriteResult(int postId, bool favorited) {
-    _updatePost(
-      postId,
-      (s) => s.copyWith(favorited: favorited, likeCount: s.likeCount),
-    );
+  Future<void> _toggleFavorite(int postId) async {
+    if (!_loggedIn) {
+      _snack('请先登录后再收藏');
+      return;
+    }
+    try {
+      final r = await ApiClient.instance.toggleTeahouseFavorite(postId);
+      if (!mounted) return;
+      _updatePost(postId,
+          (s) => s.copyWith(favorited: r.favorited, likeCount: s.likeCount));
+      _snack(r.favorited ? '已收藏' : '已取消收藏');
+    } catch (_) {
+      _snack('操作失败，请重试');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('#${widget.topicName}')),
-      body: _paged.isLoading
+      body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _paged.error != null && _paged.items.isEmpty
-          ? ErrorState(message: _paged.error!, onRetry: _paged.refresh)
-          : _paged.items.isEmpty
-          ? const Center(child: Text('该话题下还没有帖子'))
-          : AppRefreshIndicator(
-              onRefresh: _paged.refresh,
-              child: ListView.builder(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: wideInset(
-                    MediaQuery.sizeOf(context).width,
-                    maxWidth: WideContent.reading.maxWidth,
+          : _error != null && _posts.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Text(_error!),
+                      const SizedBox(height: 12),
+                      FilledButton(onPressed: _reload, child: const Text('重试')),
+                    ],
                   ),
-                ),
-                itemCount: _paged.items.length + (_paged.isLoadingMore ? 1 : 0),
-                itemBuilder: (context, i) {
-                  if (i >= _paged.items.length) {
-                    return const Padding(
-                      padding: EdgeInsets.all(AppSpacing.md),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  final post = _paged.items[i];
-                  return TeahousePostTile(
-                    post: post,
-                    onTap: () => _openPost(post.idInt),
-                    onLike: () => togglePostLike(post.idInt),
-                    onFavorite: () => togglePostFavorite(post.idInt),
-                  );
-                },
-              ),
-            ),
+                )
+              : _posts.isEmpty
+                  ? const Center(child: Text('该话题下还没有帖子'))
+                  : AppRefreshIndicator(
+                      onRefresh: _reload,
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: _posts.length + (_loadingMore ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (i >= _posts.length) {
+                            return const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          final post = _posts[i];
+                          return TeahousePostTile(
+                            post: post,
+                            onTap: () => _openPost(post.idInt),
+                            onLike: () => _toggleLike(post.idInt),
+                            onFavorite: () => _toggleFavorite(post.idInt),
+                          );
+                        },
+                      ),
+                    ),
     );
   }
 }

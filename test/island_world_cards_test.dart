@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dna/island_app/auth_session.dart';
@@ -224,8 +224,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // FitText 内部会渲染不止一个 Text（FitText 本身也是一个 Text），所以用 findsWidgets。
-      expect(find.text('还没有人发布世界卡'), findsWidgets);
+      expect(find.text('还没有人发布世界卡'), findsOneWidget);
     });
 
     testWidgets('加载失败给错误态', (WidgetTester tester) async {
@@ -240,9 +239,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('世界列表加载失败'), findsWidgets);
-      // 约定：失败文案不能只有一句「请重试」，真实原因必须露出来。
-      expect(find.textContaining('boom'), findsWidgets);
+      expect(find.text('世界列表加载失败，下拉重试'), findsOneWidget);
     });
   });
 
@@ -363,6 +360,10 @@ void main() {
 
     testWidgets('发布走完整编辑器，发出去的是裸 World JSON（name 在顶层）',
         (WidgetTester tester) async {
+      // 编辑器是 ListView（懒构建），窗口太矮时「动态词条库」那一段不会建出来。
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       String? sent;
       await tester.pumpWidget(
         MaterialApp(
@@ -399,6 +400,9 @@ void main() {
     });
 
     testWidgets('从 JSON 识别：贴进去直接进编辑器', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
           home: WorldPublishPage(

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:dna/services/shared_prefs.dart';
 
 import 'chat_models.dart';
 
@@ -9,7 +8,7 @@ class ChatSnapshotStore {
   static const String _snapshotKeyPrefix = 'conversation_snapshots_v1_';
 
   Future<List<ChatSnapshot>> loadSnapshots(String conversationId) async {
-    final SharedPreferences prefs = await SharedPrefs.instance;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
     final String raw = prefs.getString('$_snapshotKeyPrefix$conversationId') ?? '';
     if (raw.isEmpty) {
       return <ChatSnapshot>[];
@@ -29,7 +28,7 @@ class ChatSnapshotStore {
   }
 
   Future<void> saveSnapshots(String conversationId, List<ChatSnapshot> snapshots) async {
-    final SharedPreferences prefs = await SharedPrefs.instance;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
     final String raw = jsonEncode(snapshots.map((s) => s.toJson()).toList());
     await prefs.setString('$_snapshotKeyPrefix$conversationId', raw);
   }

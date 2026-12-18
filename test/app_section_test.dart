@@ -17,7 +17,7 @@ import 'package:dna/services/ta_service.dart';
 import 'package:dna/widgets/app_container.dart';
 import 'package:dna/widgets/app_drawer.dart';
 import 'package:dna/widgets/app_icon_flight.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,10 +79,6 @@ class FakeHiveService extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 /// FitText 是 Text 子类且内部再包一层 Text,谓词须排除 FitText
@@ -218,8 +214,14 @@ void main() {
 
   testWidgets('时长随距离递增且封顶', (WidgetTester tester) async {
     expect(sectionTravelDuration(1), AppMotion.sectionTravel);
-    expect(sectionTravelDuration(2), const Duration(milliseconds: 390));
-    expect(sectionTravelDuration(3), const Duration(milliseconds: 480));
+    expect(
+      sectionTravelDuration(2),
+      AppMotion.sectionTravel + AppMotion.sectionTravelStep,
+    );
+    expect(
+      sectionTravelDuration(3),
+      AppMotion.sectionTravel + AppMotion.sectionTravelStep * 2,
+    );
     expect(sectionTravelDuration(10), AppMotion.sectionTravelCap);
   });
 
@@ -242,18 +244,22 @@ void main() {
     );
     expect(bar.selectedIndex, 0);
 
-    // 底栏点「世界」:横向飞行(底栏顺序:主页0 → 群聊1 → 我家2 → 世界3)。
+    // 底栏点「世界」:横向飞行(底栏顺序:主页0 → 群聊1 → 我家2 → 朋友圈3 → 世界4;
+    // 用 sectionsFor 现算,避免再次插栏后这里又对不上)。
     tester
         .state<AppSectionShellState>(find.byType(AppSectionShell))
         .navigateTo(AppSection.world, axis: Axis.horizontal);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150)); // 飞行中段
+    await tester.pump(const Duration(milliseconds: 90)); // 飞行中段（AppMotion.transform 的一半上下）
 
     // 框架不动:底栏仍然在场,选中项立即切到目标(位置固定的证据)。
     final NavigationBar barMid = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(barMid.selectedIndex, 3);
+    expect(
+      barMid.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
     expect(find.byType(NavigationBar), findsOneWidget);
     // 标题栏槽位已切到目标栏目(旧标题消失;
     // 「世界」与底栏 label 重名,以「消息」清零为标题切换的证据)。
@@ -266,7 +272,10 @@ void main() {
     final NavigationBar barEnd = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(barEnd.selectedIndex, 3);
+    expect(
+      barEnd.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
   });
 
   testWidgets('右上角按钮:方块放大成整页、图标原样飞到中央;关闭后各自缩回', (WidgetTester tester) async {
@@ -310,7 +319,7 @@ void main() {
       lessThan((sourceCenter - screenCenter).distance),
     );
 
-    await tester.pump(const Duration(milliseconds: 150)); // 继续飞
+    await tester.pump(const Duration(milliseconds: 50)); // 继续飞（总时长按 AppMotion.transform,再走一小段仍在途中）
     // 方块继续长大(证明是"放大过程",不是一次到位)。
     final Size blockLate = tester.getSize(block);
     expect(blockLate.width, greaterThan(blockEarly.width));
@@ -376,11 +385,10 @@ void main() {
   testWidgets('桌面宽窗口:内容列居中收窄,标题栏/内容/悬浮按钮对齐同一列', (WidgetTester tester) async {
     final AppController c = await boot();
     // 1600×900 横屏:内容区 = 1600 - 侧边栏 260 - 分隔线 1 = 1339,
-    // 超过统一内容列 1040 ⇒ 两侧各留 (1339-1040)/2 = 149.5。
-    // 全站栏目共用同一个 [AppSize.pageMaxWidth]，切标签时左右边缘不会跳。
+    // 超过内容列 760 ⇒ 两侧各留 (1339-760)/2 = 289.5。
     const double windowWidth = 1600;
     const double contentArea = windowWidth - 260 - 1;
-    const double inset = (contentArea - AppSize.pageMaxWidth) / 2;
+    const double inset = (contentArea - AppSize.listMaxWidth) / 2;
 
     tester.view.physicalSize = const Size(windowWidth, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -390,12 +398,12 @@ void main() {
 
     // 标题栏被收到内容列宽度,且左缘落在内容列起点。
     final Rect bar = tester.getRect(find.byType(AppBar));
-    expect(bar.width, closeTo(AppSize.pageMaxWidth, 1.0));
+    expect(bar.width, closeTo(AppSize.listMaxWidth, 1.0));
     expect(bar.left, closeTo(260 + 1 + inset, 1.0));
 
     // 内容区与标题栏同宽同位置 ⇒ 两者对齐同一条内容列。
     final Rect body = tester.getRect(find.byType(ConversationListBody));
-    expect(body.width, closeTo(AppSize.pageMaxWidth, 1.0));
+    expect(body.width, closeTo(AppSize.listMaxWidth, 1.0));
     expect(body.left, closeTo(bar.left, 1.0));
 
     // 悬浮按钮贴内容列右缘(不是窗口最右边)。
@@ -406,7 +414,7 @@ void main() {
     // 身份是卡片网格栏目:宽屏下内容列更宽(够并排多列卡片),
     // 悬浮按钮跟着对齐这条更宽的内容列。
     final Rect identityBar = tester.getRect(find.byType(AppBar));
-    expect(identityBar.width, closeTo(AppSize.pageMaxWidth, 1.0));
+    expect(identityBar.width, closeTo(AppSize.cardGridMaxWidth, 1.0));
     final Rect fab = tester.getRect(find.byType(FloatingActionButton));
     expect(fab.right, closeTo(identityBar.right - 16, 1.0));
   });
@@ -464,7 +472,10 @@ void main() {
     final NavigationBar back = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(back.selectedIndex, 3);
+    expect(
+      back.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
   });
 
   testWidgets('系统返回:非主页栏目按返回 → 回主页', (WidgetTester tester) async {
@@ -494,84 +505,6 @@ void main() {
     expect(findText('消息'), findsOneWidget, reason: '系统返回应回主页');
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets('中等宽度(601-839):换成 NavigationRail,不再用底栏', (
-    WidgetTester tester,
-  ) async {
-    // 契约:顶级导航按**可用宽度**切换,不按横竖屏。
-    // 800 宽是 M3 的 medium 档 —— 该用 rail,而不是"横屏就把抽屉塞进固定宽度"。
-    final AppController c = await boot();
-    tester.view.physicalSize = const Size(800, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: AppSectionShell(controller: c)));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
-
-    final NavigationRail rail = tester.widget<NavigationRail>(
-      find.byType(NavigationRail),
-    );
-    expect(rail.selectedIndex, 0, reason: '默认停在主页');
-    expect(rail.extended, isFalse);
-
-    // 目的地集合与 route 顺序一致(rail 用同一份元数据)。
-    final List<AppSection> sections = AppBottomNav.sectionsFor(c);
-    expect(rail.destinations.length, sections.length);
-    expect(sections.indexOf(AppSection.world), 3);
-  });
-
-  testWidgets('中等宽度:切栏目时 rail 选中项跟着走,且身份/设置允许"无选中"', (
-    WidgetTester tester,
-  ) async {
-    final AppController c = await boot();
-    tester.view.physicalSize = const Size(800, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: AppSectionShell(controller: c)));
-    await tester.pumpAndSettle();
-
-    AppSectionShellState shell() =>
-        tester.state<AppSectionShellState>(find.byType(AppSectionShell));
-
-    shell().navigateTo(AppSection.world);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
-      3,
-    );
-
-    // 身份不在 rail 里:NavigationRail 允许 selectedIndex 为 null
-    // (NavigationBar 不允许,所以底栏那档要整条不渲染)。
-    shell().navigateTo(AppSection.identity);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(
-      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
-      isNull,
-    );
-  });
-
-  testWidgets('宽度类边界:600 仍是 compact(底栏),601 换成 rail', (
-    WidgetTester tester,
-  ) async {
-    final AppController c = await boot();
-    addTearDown(tester.view.reset);
-
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(600, 900);
-    await tester.pumpWidget(MaterialApp(home: AppSectionShell(controller: c)));
-    await tester.pumpAndSettle();
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationRail), findsNothing);
-
-    tester.view.physicalSize = const Size(601, 900);
-    await tester.pumpAndSettle();
-    expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
-  });
-
 }
 
 /// 按系统返回键。

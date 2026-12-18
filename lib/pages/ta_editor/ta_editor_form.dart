@@ -1,12 +1,12 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:path/path.dart' as path;
 
 import '../../models/ta.dart';
-import '../../models/ta_gender.dart';
 import '../../models/dialogue_style.dart';
+import '../../services/export_file_utils.dart';
 import '../../services/image_pick_capability.dart';
 import '../../services/image_storage.dart';
 import '../../services/ta_service.dart';
@@ -14,18 +14,15 @@ import '../../utils/platform_capabilities.dart';
 import '../../widgets/adaptive_text_field.dart';
 import '../../widgets/tag_input.dart';
 import 'image_slot.dart';
-import '../../models/prompt_strategy.dart';
-import '../settings/widgets/strategy_override_editor.dart';
 import 'package:dna/services/ta_export_import_service.dart';
-import '../../utils/action_table.dart';
 import '../../utils/id_utils.dart';
 import '../../utils/ui_feedback.dart';
 import '../dialogue_style_page.dart';
-import 'package:dna/widgets/card_crop_page.dart' show FreeImageCrop;
+import 'package:dna/island_app/widgets/card_crop_page.dart' show FreeImageCrop;
+import 'package:dna/widgets/export_import/transport_source_dialog.dart';
 import 'package:dna/widgets/fit_text.dart';
 import 'package:dna/widgets/seed_input_field.dart';
 import '../../widgets/app_editor_frame.dart';
-import '../../widgets/form_dirty_baseline.dart';
 
 /// 角色卡表单的句柄：外壳用它取值、判断是否有未保存改动。
 ///
@@ -33,17 +30,17 @@ import '../../widgets/form_dirty_baseline.dart';
 /// 「怎么存」，只能 current() / isDirty。
 class TaFormController extends ChangeNotifier {
   _TaEditorFormState? _state;
-  final FormDirtyBaseline _dirty = FormDirtyBaseline();
+  String? _baseline;
 
   void _attach(_TaEditorFormState state) {
     _state = state;
-    _dirty.capture(jsonEncode(state._buildCurrentTA().toJson()));
+    _baseline = jsonEncode(state._buildCurrentTA().toJson());
   }
 
   void _detach(_TaEditorFormState state) {
     if (identical(_state, state)) {
       _state = null;
-      _dirty.clear();
+      _baseline = null;
     }
   }
 
@@ -59,8 +56,8 @@ class TaFormController extends ChangeNotifier {
   /// 是否有未保存改动。
   bool get isDirty {
     final _TaEditorFormState? state = _state;
-    if (state == null) return false;
-    return _dirty.hasChanged(jsonEncode(state._buildCurrentTA().toJson()));
+    if (state == null || _baseline == null) return false;
+    return jsonEncode(state._buildCurrentTA().toJson()) != _baseline;
   }
 
   /// 用一份新数据回填表单（切换编辑对象）。基线一并重置，避免刚打开就显示「已修改」。
@@ -68,7 +65,21 @@ class TaFormController extends ChangeNotifier {
     final _TaEditorFormState? state = _state;
     if (state == null) return;
     state._applyTa(ta);
-    _dirty.capture(jsonEncode(state._buildCurrentTA().toJson()));
+    _baseline = jsonEncode(state._buildCurrentTA().toJson());
+  }
+
+  /// AI 生成的内容灌进表单：保留当前 id / 图片 / 对话示例 / 音乐，其余按新内容覆盖。
+  /// 不动基线 —— 灌完算「未保存改动」，用户确认再自己点保存。
+  void fillFromAi(TA ta) {
+    final _TaEditorFormState? state = _state;
+    if (state == null) return;
+    final TA base = state._buildCurrentTA();
+    state._applyTa(ta.copyWith(
+      id: base.id,
+      images: base.images,
+      dialogueStyle: base.dialogueStyle,
+      musicPath: base.musicPath,
+    ));
   }
 
   /// 打开导出对话框（对话框的 UI 仍在表单里，外壳只负责触发）。
@@ -109,12 +120,6 @@ class TaEditorForm extends StatefulWidget {
   State<TaEditorForm> createState() => _TaEditorFormState();
 }
 
-/// 导入解析结果：角色卡本体 + 原始文本。
-///
-/// 恢复包内图片要按原包内容再解一次（见 [_TaEditorFormState._importWithImages]），
-/// 所以解析产物里带上原文；动作表只负责把 parse 的结果交给 onImported。
-typedef _ImportedCharacter = ({TA ta, String content});
-
 class _TaEditorFormState extends State<TaEditorForm> {
   late final TextEditingController _nameController;
   late final TextEditingController _personaController;
@@ -134,14 +139,6 @@ class _TaEditorFormState extends State<TaEditorForm> {
   final Set<String> _obsoleteImageRefs = <String>{};
   List<DialogueTurn> _dialogueStyle = <DialogueTurn>[];
   String? _musicPath;
-
-  /// 该角色的「对话策略」覆盖；null 表示全部继承世界卡 / 全局。
-  StrategyDetails? _strategyOverride;
-
-  /// 对话策略编辑器的句柄：点保存时要能把「正在编辑但还没提交」的文字一起拿走
-  /// （手机上打完字直接点保存，失焦提交不一定先发生）。
-  final GlobalKey<StrategyOverrideEditorState> _strategyKey =
-      GlobalKey<StrategyOverrideEditorState>();
 
   @override
   void initState() {
@@ -169,12 +166,11 @@ class _TaEditorFormState extends State<TaEditorForm> {
     _authorNoteController.text = ta?.authorNote ?? '';
     _authorIntervalController.text =
         ta?.authorNoteInterval.toString() ?? '0';
-    _gender = ta?.gender ?? TaGender.fallbackId;
+    _gender = ta?.gender ?? '无性';
     _images = Map<String, String>.from(ta?.images ?? <String, String>{});
     _dialogueStyle =
         List<DialogueTurn>.from(ta?.dialogueStyle ?? <DialogueTurn>[]);
     _musicPath = ta?.musicPath;
-    _strategyOverride = ta?.strategyOverride;
     if (mounted) {
       setState(() {});
     }
@@ -229,12 +225,12 @@ class _TaEditorFormState extends State<TaEditorForm> {
   /// 默认限制 10MB 以内（可在设置中解锁）。背景音乐不会随角色卡导出，
   /// 仅供本地聊天时循环播放。
   Future<void> _pickMusic() async {
-    // file_picker 13：单选走 pickFile（返回可空的 PlatformFile）。
-    final PlatformFile? result = await FilePicker.pickFile(
+    final FilePickerResult? result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: <String>['mp3', 'm4a', 'aac', 'ogg', 'wav'],
     );
-    final String sourcePath = result?.path ?? '';
+    if (result == null || result.files.isEmpty) return;
+    final String sourcePath = result.files.single.path ?? '';
     if (sourcePath.isEmpty) return;
 
     // 背景音乐只在本地有意义（不随角色卡导出），社区模式下这段 UI 也不会出现。
@@ -294,9 +290,6 @@ class _TaEditorFormState extends State<TaEditorForm> {
           : _authorNoteController.text.trim(),
       authorNoteInterval: int.tryParse(_authorIntervalController.text.trim()) ?? 0,
       musicPath: _musicPath,
-      // 以编辑器里的实时内容为准：它把「已提交的值 + 框里还没提交的文字」合成一份。
-      strategyOverride: _strategyKey.currentState?.currentDetails() ??
-          _strategyOverride,
     );
   }
 
@@ -305,39 +298,73 @@ class _TaEditorFormState extends State<TaEditorForm> {
   Future<void> _showExportDialog() async {
     bool compressImages = true;
 
-    // 询问目的地（剪贴板 / 文件）→ 生成内容 → 剪贴板 / 文件 → 结果提示，
-    // 顺序与提示文案统一由动作表负责；「压缩图片」选项原样挂回弹窗里。
-    await runExportAction(
-      context,
-      ExportActionSpec(
-        title: '导出角色',
-        description: '导出内容包含文字设定与图片。'
-            '注：背景音乐仅保存在本机，不会随角色卡导出。',
-        fallbackName: '角色',
-        fileExt: _fileExt,
-        // 原文是硬编码文案：复制失败时不读 result.message。
-        copyFailedMessage: '导出完成，但复制到剪贴板失败',
-        // 文件保存对话框与询问弹窗的标题本来就不同。
-        fileDialogTitle: '导出角色卡',
-        // 「正在导出...」在生成内容之前弹（与原实现同一位置）。
-        onBeforeBuild: () => showSnack(context, '正在导出...'),
-        extraOptions: StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setSB) => CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const FitText('压缩图片'),
-            subtitle: const FitText('减小导出文件大小（推荐）'),
-            value: compressImages,
-            onChanged: (bool? value) =>
-                setSB(() => compressImages = value ?? true),
-          ),
+    // 询问导出目的地(剪贴板 / 文件),并保留原有的「压缩图片」选项。
+    final ExportTarget? target = await showExportTargetDialog(
+      context: context,
+      title: '导出角色',
+      description: '导出内容包含文字设定与图片。'
+          '注：背景音乐仅保存在本机，不会随角色卡导出。',
+      extraOptions: StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setSB) => CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const FitText('压缩图片'),
+          subtitle: const FitText('减小导出文件大小（推荐）'),
+          value: compressImages,
+          onChanged: (bool? value) => setSB(() => compressImages = value ?? true),
         ),
-        buildContent: () => TaExportImportService.exportCharacter(
-          _buildCurrentTA(),
-          compressImages: compressImages,
-        ),
-        copyToClipboard: TaExportImportService.copyToClipboard,
       ),
-      entityName: _buildCurrentTA().name,
+    );
+
+    if (target == null || !mounted) return;
+
+    showSnack(context, '正在导出...');
+
+    final currentTA = _buildCurrentTA();
+    final result = await TaExportImportService.exportCharacter(
+      currentTA,
+      compressImages: compressImages,
+    );
+
+    if (!mounted) return;
+
+    if (!result.success) {
+      showSnack(context, result.message ?? '导出失败');
+      return;
+    }
+
+    if (target == ExportTarget.clipboard) {
+      // 复制到剪贴板(原有行为)
+      final copyResult =
+          await TaExportImportService.copyToClipboard(result.data!);
+      if (!mounted) return;
+      showSnack(
+        context,
+        copyResult.success ? '已复制到剪贴板，可以粘贴分享' : '导出完成，但复制到剪贴板失败',
+        behavior: SnackBarBehavior.floating,
+      );
+      return;
+    }
+
+    // 导出为文件
+    final fileResult = await ExportFileUtils.exportText(
+      content: result.data!,
+      fileName: ExportFileUtils.buildFileName(
+        name: currentTA.name,
+        fallbackName: '角色',
+        ext: _fileExt,
+      ),
+      ext: _fileExt,
+      dialogTitle: '导出角色卡',
+    );
+    if (!mounted) return;
+    if (!fileResult.success) {
+      showSnack(context, fileResult.message ?? '导出到文件失败');
+      return;
+    }
+    showSnack(
+      context,
+      fileResult.data == null ? '已取消导出' : '已导出到：${fileResult.data}',
+      behavior: SnackBarBehavior.floating,
     );
   }
 
@@ -345,49 +372,54 @@ class _TaEditorFormState extends State<TaEditorForm> {
   static const String _fileExt = 'dnata';
 
   Future<void> _showImportDialog() async {
-    // 「询问来源 → 读文本 → 解析」交给动作表；图片恢复、表单回填与那两段提示
-    // （「正在导入图片... → 导入成功」）仍在 onImported 里按原顺序跑完，
-    // 所以这里不传 successMessage（弹提示仍由 _importWithImages 自己负责）。
-    await runImportAction<_ImportedCharacter>(
-      context,
-      ImportActionSpec<_ImportedCharacter>(
-        title: '导入角色',
-        description: '支持本应用导出的角色卡，以及酒馆（SillyTavern）角色卡 JSON。',
-        fileDialogTitle: '选择角色卡文件',
-        acceptedExts: const <String>[_fileExt, 'json'],
-        pasteFromClipboard: TaExportImportService.pasteFromClipboard,
-        parse: _parseImportedCharacter,
-        onImported: _applyImportedCharacter,
-        successMessage: null,
-      ),
+    final ImportSource? source = await showImportSourceDialog(
+      context: context,
+      title: '导入角色',
+      description: '支持本应用导出的角色卡，以及酒馆（SillyTavern）角色卡 JSON。',
     );
-  }
 
-  /// 解析导入文本：角色卡本体 + 原文，失败时沿用原提示语。
-  static ExportImportResult<_ImportedCharacter> _parseImportedCharacter(
-    String content,
-  ) {
-    // 解析导入数据
-    final ExportImportResult<ImportResult> importResult =
-        TaExportImportService.importCharacter(content);
+    if (source == null || !mounted) return;
 
-    if (!importResult.success) {
-      return ExportImportResult(
-        success: false,
-        message: importResult.message,
+    // 取得导入内容:剪贴板或文件
+    final String? content;
+    if (source == ImportSource.clipboard) {
+      final pasteResult = await TaExportImportService.pasteFromClipboard();
+      if (!mounted) return;
+      if (!pasteResult.success) {
+        showSnack(context, pasteResult.message ?? '读取剪贴板失败');
+        return;
+      }
+      content = pasteResult.data;
+    } else {
+      final fileResult = await ExportFileUtils.importText(
+        exts: const <String>[_fileExt, 'json'],
+        dialogTitle: '选择角色卡文件',
       );
+      if (!mounted) return;
+      if (!fileResult.success) {
+        showSnack(context, fileResult.message ?? '读取文件失败');
+        return;
+      }
+      if (fileResult.data == null) return; // 用户取消
+      content = fileResult.data;
     }
 
-    return ExportImportResult(
-      success: true,
-      data: (ta: importResult.data!.ta, content: content),
-    );
-  }
+    if (content == null || content.isEmpty) {
+      if (!mounted) return;
+      showSnack(context, '没有可导入的内容');
+      return;
+    }
 
-  /// 回填导入的角色：ID 冲突处理 → 恢复包内图片 → 填表单（顺序与提示原样）。
-  Future<void> _applyImportedCharacter(_ImportedCharacter imported) async {
-    final importedTA = imported.ta;
-    final String content = imported.content;
+    // 解析导入数据
+    final importResult = TaExportImportService.importCharacter(content);
+
+    if (!importResult.success) {
+      if (!mounted) return;
+      showSnack(context, importResult.message ?? '导入失败');
+      return;
+    }
+
+    final importedTA = importResult.data!.ta;
 
     // 检查ID冲突：永不覆盖，命中则自动改用新 ID 导入为新角色。
     // 社区模式没有本地库，不存在冲突，直接用它自己的 id。
@@ -465,9 +497,21 @@ class _TaEditorFormState extends State<TaEditorForm> {
 
     if (!mounted) return;
 
-    // 回填统一走 _applyTa —— 这里原来手抄了一份字段列表，后果已经出现过一次：
-    // 抄的时候漏了 _musicPath，导入带背景音乐的角色卡后音乐不会跟着回填。
-    _applyTa(finalTA);
+    // 更新当前页面状态
+    setState(() {
+      _taId = finalTA.id;
+      _nameController.text = finalTA.name;
+      _gender = finalTA.gender;
+      _personaController.text = finalTA.persona;
+      _introController.text = finalTA.intro;
+      _openingController.text = finalTA.opening;
+      _tags = List<String>.from(finalTA.tags);
+      _seedController.text = finalTA.voiceSeed?.toString() ?? '';
+      _authorNoteController.text = finalTA.authorNote ?? '';
+      _authorIntervalController.text = finalTA.authorNoteInterval.toString();
+      _images = Map<String, String>.from(finalTA.images);
+      _dialogueStyle = List<DialogueTurn>.from(finalTA.dialogueStyle);
+    });
 
     showSnack(context, '导入成功');
   }
@@ -566,20 +610,11 @@ class _TaEditorFormState extends State<TaEditorForm> {
                       labelText: '性别',
                       border: OutlineInputBorder(),
                     ),
-                    items: <DropdownMenuItem<String>>[
-                      // value 是存储用 ID（沿用的中文值），child 是显示文案。
-                      for (final TaGender g in TaGender.selectable)
-                        DropdownMenuItem<String>(
-                          value: g.id,
-                          child: FitText(g.label),
-                        ),
-                      // 导入的卡可能带本应用不认识的取值：补一项原样显示，
-                      // 既不会触发 Dropdown 的断言，也不会把数据改掉。
-                      if (_gender.isNotEmpty && !TaGender.isKnown(_gender))
-                        DropdownMenuItem<String>(
-                          value: _gender,
-                          child: FitText(_gender),
-                        ),
+                    items: const <DropdownMenuItem<String>>[
+                      DropdownMenuItem(value: '男', child: FitText('男')),
+                      DropdownMenuItem(value: '女', child: FitText('女')),
+                      DropdownMenuItem(value: '无性', child: FitText('无性')),
+                      DropdownMenuItem(value: '其他', child: FitText('其他')),
                     ],
                     onChanged: (String? value) {
                       if (value == null) {
@@ -791,54 +826,6 @@ class _TaEditorFormState extends State<TaEditorForm> {
                   ),
                 ],
               ),
-            ),
-          ),
-
-          // ===== 对话策略（进阶，默认收起，放在最后）=====
-          // 人设本身就能决定说话方式，这里只是给需要精调的人补一层；
-          // 任何一项停在「未设置」都继续继承世界卡与全局。
-          const SizedBox(height: 12),
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: Theme.of(context).colorScheme.outlineVariant.withValues(
-                  alpha: 0.5,
-                ),
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: Icon(
-                Icons.record_voice_over_outlined,
-                color: Theme.of(context).colorScheme.primary,
-                size: 20,
-              ),
-              title: FitText(
-                '对话策略',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              subtitle: FitText(
-                '称呼、口头禅、文风等进阶项；不设即继承世界卡与全局',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.outline,
-                ),
-              ),
-              shape: const Border(),
-              collapsedShape: const Border(),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                StrategyOverrideEditor(
-                  key: _strategyKey,
-                  scope: StrategyScope.character,
-                  value: _strategyOverride,
-                  onChanged: (StrategyDetails? v) {
-                    setState(() => _strategyOverride = v);
-                  },
-                ),
-              ],
             ),
           ),
         ],

@@ -1,24 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
-import '../theme/tokens.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
-import 'package:dna/island_app/utils/post_like_fav.dart';
 import 'package:dna/island_app/card_detail_page.dart';
 import 'package:dna/island_app/models/teapost.dart';
 import 'package:dna/island_app/server_config.dart';
-import 'package:dna/utils/error_display.dart';
 import 'package:dna/island_app/widgets/avatar.dart';
-import 'package:dna/widgets/wide_body.dart';
-import 'package:dna/widgets/refreshable.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
 import 'package:dna/island_app/widgets/teahouse_post_tile.dart';
 import 'package:dna/island_app/widgets/state_views.dart';
-import 'package:dna/widgets/paged_controller.dart';
 
 /// 茶馆帖子详情：展示主帖（含原帖链）+ 回复列表 + 发回复/点赞/收藏/编辑/删除。
 class TeahousePostPage extends StatefulWidget {
@@ -30,73 +24,37 @@ class TeahousePostPage extends StatefulWidget {
   State<TeahousePostPage> createState() => _TeahousePostPageState();
 }
 
-class _TeahousePostPageState extends State<TeahousePostPage>
-    with PostLikeFavMixin<TeahousePostPage> {
+class _TeahousePostPageState extends State<TeahousePostPage> {
   TeaPost? _post;
   List<TeaPost> _chain = const <TeaPost>[];
+  List<TeaPost> _replies = const <TeaPost>[];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _replyPage = 1;
+  String? _error;
 
   final TextEditingController _replyController = TextEditingController();
   bool _replying = false;
   final ScrollController _scrollController = ScrollController();
 
-  /// 回复流的分页状态交给共享 [PagedController]；主帖与原帖链只在首屏那趟里更新。
-  late final PagedController<TeaPost> _paged = PagedController<TeaPost>(
-    fetch: (int page) async {
-      final d = await ApiClient.instance.getTeahousePostDetail(
-        widget.postId,
-        page: page,
-      );
-      // 首屏这一趟同时带回主帖与原帖链；翻页时按旧行为忽略这两块。
-      if (page == 1) {
-        final postRaw = d['post'];
-        final chainRaw = d['chain'];
-        _post = postRaw is Map ? TeaPost.fromJson(_asMap(postRaw)) : null;
-        _chain = chainRaw is List
-            ? chainRaw
-                  .whereType<Map>()
-                  .map((e) => TeaPost.fromJson(_asMap(e)))
-                  .toList()
-            : const <TeaPost>[];
-      }
-      final repliesRaw = d['replies'];
-      if (repliesRaw is! Map) return PagedResult.empty<TeaPost>();
-      final items = repliesRaw['items'];
-      return PagedResult<TeaPost>(
-        items: items is List
-            ? items
-                  .whereType<Map>()
-                  .map((e) => TeaPost.fromJson(_asMap(e)))
-                  .toList()
-            : <TeaPost>[],
-        hasMore: repliesRaw['has_next'] == true,
-      );
-    },
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-    // 旧实现把 '$e' 原样抛给用户；首屏失败统一成人话文案（审计 3.5）。
-    firstLoadError: '帖子加载失败，请稍后重试',
-  );
-
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _paged.refresh();
+    _load();
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
     _replyController.dispose();
-    _paged.dispose();
     super.dispose();
   }
 
   void _onScroll() {
-    // 阈值 200：详情页顶部有主帖，多留一点余量。
     if (_scrollController.position.extentAfter < 200) {
-      _paged.loadMore();
+      _loadMoreReplies();
     }
   }
 
@@ -106,8 +64,81 @@ class _TeahousePostPageState extends State<TeahousePostPage>
 
   bool get _isOwner => _post?.author?.username == _myUsername;
 
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final d = await ApiClient.instance.getTeahousePostDetail(widget.postId);
+      if (!mounted) return;
+      final postRaw = d['post'];
+      final chainRaw = d['chain'];
+      final repliesRaw = d['replies'];
+      setState(() {
+        _post = postRaw is Map ? TeaPost.fromJson(_asMap(postRaw)) : null;
+        _chain = chainRaw is List
+            ? chainRaw
+                .whereType<Map>()
+                .map((e) => TeaPost.fromJson(_asMap(e)))
+                .toList()
+            : const <TeaPost>[];
+        if (repliesRaw is Map) {
+          final items = repliesRaw['items'];
+          _replies = items is List
+              ? items
+                  .whereType<Map>()
+                  .map((e) => TeaPost.fromJson(_asMap(e)))
+                  .toList()
+              : const <TeaPost>[];
+          _noMore = repliesRaw['has_next'] != true;
+          _replyPage = (repliesRaw['page'] as num?)?.toInt() ?? 1;
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
   Map<String, dynamic> _asMap(dynamic m) =>
       (m as Map).map((k, v) => MapEntry(k.toString(), v));
+
+  Future<void> _loadMoreReplies() async {
+    if (_loadingMore || _noMore || _loading) return;
+    setState(() => _loadingMore = true);
+    try {
+      final d = await ApiClient.instance.getTeahousePostDetail(
+        widget.postId,
+        page: _replyPage + 1,
+      );
+      if (!mounted) return;
+      final repliesRaw = d['replies'];
+      if (repliesRaw is Map) {
+        final items = repliesRaw['items'];
+        final newItems = items is List
+            ? items
+                .whereType<Map>()
+                .map((e) => TeaPost.fromJson(_asMap(e)))
+                .toList()
+            : const <TeaPost>[];
+        setState(() {
+          _replies = <TeaPost>[..._replies, ...newItems];
+          _replyPage += 1;
+          _noMore = repliesRaw['has_next'] != true;
+          _loadingMore = false;
+        });
+      } else {
+        setState(() => _loadingMore = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
 
   Future<void> _submitReply() async {
     final content = _replyController.text.trim();
@@ -122,10 +153,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
       _replyController.clear();
       if (!mounted) return;
       _snack('回复成功');
-      await _paged.refresh();
-    } catch (e) {
+      await _load();
+    } catch (_) {
       if (!mounted) return;
-      _snack('回复失败：${describeError(e)}');
+      _snack('回复失败，请重试');
     } finally {
       if (mounted) setState(() => _replying = false);
     }
@@ -141,19 +172,55 @@ class _TeahousePostPageState extends State<TeahousePostPage>
     final start = sel.isValid ? sel.start : value.length;
     final end = sel.isValid ? sel.end : value.length;
     controller.text = value.replaceRange(start, end, token);
-    controller.selection = TextSelection.collapsed(
-      offset: start + token.length,
-    );
+    controller.selection = TextSelection.collapsed(offset: start + token.length);
+  }
+
+  Future<void> _toggleLike() async {
+    if (!_loggedIn) {
+      _snack('请先登录后再点赞');
+      return;
+    }
+    try {
+      final r = await ApiClient.instance.toggleTeahouseLike(widget.postId);
+      if (!mounted || _post == null) return;
+      setState(() {
+        _post = _post!.copyWith(
+          stats: _post!.stats.copyWith(liked: r.liked, likeCount: r.count),
+        );
+      });
+    } catch (_) {
+      _snack('操作失败，请重试');
+    }
+  }
+
+  Future<void> _toggleFavorite() async {
+    if (!_loggedIn) {
+      _snack('请先登录后再收藏');
+      return;
+    }
+    try {
+      final r = await ApiClient.instance.toggleTeahouseFavorite(widget.postId);
+      if (!mounted || _post == null) return;
+      setState(() {
+        _post = _post!.copyWith(
+          stats: _post!.stats.copyWith(
+            favorited: r.favorited,
+            replyCount: _post!.stats.replyCount,
+          ),
+        );
+      });
+      _snack(r.favorited ? '已收藏' : '已取消收藏');
+    } catch (_) {
+      _snack('操作失败，请重试');
+    }
   }
 
   /// 按 id 更新回复列表里某条回复的统计。
   void _updateReply(int id, TeaPostStats Function(TeaPostStats) change) {
-    final int i = _paged.items.indexWhere((TeaPost r) => r.idInt == id);
-    if (i < 0) return;
     setState(() {
-      _paged.items[i] = _paged.items[i].copyWith(
-        stats: change(_paged.items[i].stats),
-      );
+      _replies = _replies
+          .map((r) => r.idInt == id ? r.copyWith(stats: change(r.stats)) : r)
+          .toList();
     });
   }
 
@@ -166,8 +233,8 @@ class _TeahousePostPageState extends State<TeahousePostPage>
       final r = await ApiClient.instance.toggleTeahouseLike(id);
       if (!mounted) return;
       _updateReply(id, (s) => s.copyWith(liked: r.liked, likeCount: r.count));
-    } catch (e) {
-      _snack('操作失败：${describeError(e)}');
+    } catch (_) {
+      _snack('操作失败，请重试');
     }
   }
 
@@ -179,13 +246,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
     try {
       final r = await ApiClient.instance.toggleTeahouseFavorite(id);
       if (!mounted) return;
-      _updateReply(
-        id,
-        (s) => s.copyWith(favorited: r.favorited, likeCount: s.likeCount),
-      );
+      _updateReply(id, (s) => s.copyWith(favorited: r.favorited, likeCount: s.likeCount));
       _snack(r.favorited ? '已收藏' : '已取消收藏');
-    } catch (e) {
-      _snack('操作失败：${describeError(e)}');
+    } catch (_) {
+      _snack('操作失败，请重试');
     }
   }
 
@@ -225,9 +289,11 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                 pickedImage = picked;
                 removeImage = false;
               });
-            } catch (e) {
+            } catch (_) {
               if (ctx.mounted) {
-                showSnack(ctx, '选择图片失败：${describeError(e)}');
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('选择图片失败')),
+                );
               }
             } finally {
               if (ctx.mounted) setSheetState(() => pickingImage = false);
@@ -245,10 +311,8 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text(
-                    '编辑帖子',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
+                  const Text('编辑帖子',
+                      style: TextStyle(fontWeight: FontWeight.w500)),
                   const SizedBox(height: 12),
                   TextField(
                     controller: contentController,
@@ -272,9 +336,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                   if (post.image != null || pickedImage != null) ...<Widget>[
                     _buildEditImagePreview(
                       context: context,
-                      existingUrl: post.image != null && pickedImage == null
-                          ? post.image!.url
-                          : null,
+                      existingUrl:
+                          post.image != null && pickedImage == null
+                              ? post.image!.url
+                              : null,
                       pickedImage: pickedImage,
                     ),
                     const SizedBox(height: 8),
@@ -288,13 +353,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                        strokeWidth: 2),
                                   )
-                                : const Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                    size: 18,
-                                  ),
+                                : const Icon(Icons.add_photo_alternate_outlined,
+                                    size: 18),
                             label: Text(
                               pickedImage != null ? '重新选择图片' : '更换图片',
                             ),
@@ -322,10 +384,8 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                   ] else
                     OutlinedButton.icon(
                       onPressed: pickingImage ? null : pick,
-                      icon: const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        size: 18,
-                      ),
+                      icon: const Icon(Icons.add_photo_alternate_outlined,
+                          size: 18),
                       label: const Text('添加配图'),
                     ),
                   const SizedBox(height: 12),
@@ -373,10 +433,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
       );
       if (!mounted) return;
       _snack('已保存');
-      await _paged.refresh();
-    } catch (e) {
+      await _load();
+    } catch (_) {
       if (!mounted) return;
-      _snack('保存失败：${describeError(e)}');
+      _snack('保存失败，请重试');
     }
   }
 
@@ -388,7 +448,7 @@ class _TeahousePostPageState extends State<TeahousePostPage>
   }) {
     if (pickedImage != null) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(12),
         child: Image.file(
           File(pickedImage.path),
           fit: BoxFit.cover,
@@ -401,7 +461,7 @@ class _TeahousePostPageState extends State<TeahousePostPage>
     final url = existingUrl;
     if (url == null || url.isEmpty) return const SizedBox.shrink();
     return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.sm),
+      borderRadius: BorderRadius.circular(12),
       child: Image.network(
         ServerConfig.resolveUrl(url),
         fit: BoxFit.cover,
@@ -470,37 +530,16 @@ class _TeahousePostPageState extends State<TeahousePostPage>
       if (!mounted) return;
       _snack('已删除');
       Navigator.of(context).pop(true);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _snack('删除失败：${describeError(e)}');
+      _snack('删除失败，请重试');
     }
   }
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg);
-  }
-
-  @override
-  void onPostLikeResult(int postId, ({bool liked, int count}) result) {
-    final TeaPost? post = _post;
-    if (post == null) return;
-    setState(() {
-      _post = post.copyWith(
-        stats: post.stats.copyWith(liked: result.liked, likeCount: result.count),
-      );
-    });
-  }
-
-  @override
-  void onPostFavoriteResult(int postId, bool favorited) {
-    final TeaPost? post = _post;
-    if (post == null) return;
-    setState(() {
-      _post = post.copyWith(
-        stats: post.stats.copyWith(favorited: favorited, replyCount: post.stats.replyCount),
-      );
-    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -518,7 +557,10 @@ class _TeahousePostPageState extends State<TeahousePostPage>
                 if (v == 'delete') _deletePost();
               },
               itemBuilder: (_) => <PopupMenuEntry<String>>[
-                const PopupMenuItem<String>(value: 'edit', child: Text('编辑帖子')),
+                const PopupMenuItem<String>(
+                  value: 'edit',
+                  child: Text('编辑帖子'),
+                ),
                 const PopupMenuItem<String>(
                   value: 'delete',
                   child: Text('删除帖子'),
@@ -527,142 +569,121 @@ class _TeahousePostPageState extends State<TeahousePostPage>
             ),
         ],
       ),
-      body: _paged.isLoading
+      body: _loading
           ? const LoadingState()
-          : _paged.error != null && post == null
-          ? ErrorState(message: _paged.error!, onRetry: _paged.refresh)
-          : Column(
-              children: <Widget>[
-                Expanded(
-                  child: AppRefreshIndicator(
-                    onRefresh: _paged.refresh,
-                    child: ListView(
-                      controller: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      // 与茶馆列表同一版心：从列表进详情，行长不该突然变成整屏。
-                      padding: EdgeInsets.only(
-                        bottom: 16,
-                        left: wideInset(
-                          MediaQuery.sizeOf(context).width,
-                          maxWidth: WideContent.reading.maxWidth,
-                        ),
-                        right: wideInset(
-                          MediaQuery.sizeOf(context).width,
-                          maxWidth: WideContent.reading.maxWidth,
-                        ),
-                      ),
-                      children: <Widget>[
-                        if (_chain.isNotEmpty) ...<Widget>[
-                          const _SectionLabel('原帖链'),
-                          ..._chain.map(
-                            (c) => _ChainTile(
-                              post: c,
-                              onTap: () => _openPost(c.idInt),
-                            ),
-                          ),
-                        ],
-                        if (post != null) ...<Widget>[
-                          const _SectionLabel('主帖'),
-                          TeahousePostTile(
-                            post: post,
-                            onTap: () {},
-                            onCardTap: post.card != null
-                                ? () => _openCard(post.card!.id)
-                                : null,
-                            onLike: () => togglePostLike(widget.postId),
-                            onFavorite: () => togglePostFavorite(widget.postId),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Row(
-                              children: <Widget>[
-                                _ActionButton(
-                                  icon: post.stats.liked
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  label: '${post.stats.likeCount}',
-                                  active: post.stats.liked,
-                                  activeColor: scheme.error,
-                                  onTap: () => togglePostLike(widget.postId),
-                                ),
-                                const SizedBox(width: 12),
-                                _ActionButton(
-                                  icon: post.stats.favorited
-                                      ? Icons.bookmark
-                                      : Icons.bookmark_border,
-                                  label: '收藏',
-                                  active: post.stats.favorited,
-                                  activeColor: scheme.tertiary,
-                                  onTap: () => togglePostFavorite(widget.postId),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        _SectionLabel('回复 (${post?.stats.replyCount ?? 0})'),
-                        if (_paged.items.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(AppSpacing.xl),
-                            child: Center(child: Text('还没有回复')),
-                          )
-                        else
-                          ..._paged.items.map(
-                            (r) => TeahousePostTile(
-                              post: r,
-                              onTap: () => _openPost(r.idInt),
-                              onCardTap: r.card != null
-                                  ? () => _openCard(r.card!.id)
+          : _error != null && post == null
+              ? ErrorState(message: _error!, onRetry: _load)
+              : Column(
+                  children: <Widget>[
+                    Expanded(
+                      child: AppRefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(bottom: 16),
+                          children: <Widget>[
+                          if (_chain.isNotEmpty) ...<Widget>[
+                            const _SectionLabel('原帖链'),
+                            ..._chain.map(
+                                (c) => _ChainTile(
+                                  post: c,
+                                  onTap: () => _openPost(c.idInt),
+                                )),
+                          ],
+                          if (post != null) ...<Widget>[
+                            const _SectionLabel('主帖'),
+                            TeahousePostTile(
+                              post: post,
+                              onTap: () {},
+                              onCardTap: post.card != null
+                                  ? () => _openCard(post.card!.id)
                                   : null,
-                              onLike: () => _toggleReplyLike(r.idInt),
-                              onFavorite: () => _toggleReplyFavorite(r.idInt),
+                              onLike: _toggleLike,
+                              onFavorite: _toggleFavorite,
                             ),
-                          ),
-                        if (_paged.isLoadingMore)
-                          const Padding(
-                            padding: EdgeInsets.all(AppSpacing.md),
-                            child: Center(
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Row(
+                                children: <Widget>[
+                                  _ActionButton(
+                                    icon: post.stats.liked
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    label: '${post.stats.likeCount}',
+                                    active: post.stats.liked,
+                                    activeColor: scheme.error,
+                                    onTap: _toggleLike,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  _ActionButton(
+                                    icon: post.stats.favorited
+                                        ? Icons.bookmark
+                                        : Icons.bookmark_border,
+                                    label: '收藏',
+                                    active: post.stats.favorited,
+                                    activeColor: scheme.tertiary,
+                                    onTap: _toggleFavorite,
+                                  ),
+                                ],
                               ),
                             ),
-                          )
-                        else if (!_paged.hasMore && _paged.items.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            child: Center(
-                              child: Text(
-                                '没有更多回复了',
-                                style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                          ],
+                          _SectionLabel('回复 (${post?.stats.replyCount ?? 0})'),
+                          if (_replies.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: Text('还没有回复')),
+                            )
+                          else
+                            ..._replies.map((r) => TeahousePostTile(
+                                  post: r,
+                                  onTap: () => _openPost(r.idInt),
+                                  onCardTap: r.card != null
+                                      ? () => _openCard(r.card!.id)
+                                      : null,
+                                  onLike: () => _toggleReplyLike(r.idInt),
+                                  onFavorite: () =>
+                                      _toggleReplyFavorite(r.idInt),
+                                )),
+                          if (_loadingMore)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
                                 ),
                               ),
+                            )
+                          else if (_noMore && _replies.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Center(
+                                child: Text('没有更多回复了',
+                                    style: TextStyle(color: Colors.grey)),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
+                      ),
                     ),
-                  ),
+                    _ReplyBar(
+                      controller: _replyController,
+                      sending: _replying,
+                      onSend: _submitReply,
+                      onSticker: _openReplySticker,
+                    ),
+                  ],
                 ),
-                _ReplyBar(
-                  controller: _replyController,
-                  sending: _replying,
-                  onSend: _submitReply,
-                  onSticker: _openReplySticker,
-                ),
-              ],
-            ),
     );
   }
 
   void _openCard(String id) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => CardDetailPage(cardId: id)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => CardDetailPage(cardId: id)),
+    );
   }
 
   /// 打开另一条帖子的详情（原帖链/回复再点进去，像推特那样层层深入）。
@@ -707,13 +728,13 @@ class _ChainTile extends StatelessWidget {
     final scheme = theme.colorScheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
+      borderRadius: BorderRadius.circular(12),
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -726,16 +747,12 @@ class _ChainTile extends StatelessWidget {
                 children: <Widget>[
                   Text(
                     post.author?.displayName ?? '未知用户',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 2),
-                  StickerText(
-                    post.content,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  StickerText(post.content,
+                      maxLines: 3, overflow: TextOverflow.ellipsis),
                 ],
               ),
             ),
@@ -764,16 +781,12 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = active
-        ? (activeColor ?? scheme.primary)
-        : scheme.onSurfaceVariant;
+    final color = active ? (activeColor ?? scheme.primary) : scheme.onSurfaceVariant;
     return TextButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 18, color: color),
-      label: Text(
-        label,
-        style: TextStyle(color: color, fontWeight: FontWeight.w500),
-      ),
+      label: Text(label,
+          style: TextStyle(color: color, fontWeight: FontWeight.w500)),
       style: TextButton.styleFrom(
         foregroundColor: color,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -833,7 +846,7 @@ class _ReplyBar extends StatelessWidget {
             const SizedBox(width: 8),
             sending
                 ? const Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
+                    padding: EdgeInsets.all(12),
                     child: SizedBox(
                       width: 20,
                       height: 20,

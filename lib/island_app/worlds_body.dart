@@ -1,18 +1,14 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/models/world_card.dart';
-import 'package:dna/widgets/load_more_list.dart';
-import 'package:dna/widgets/refreshable.dart';
-import 'package:dna/island_app/widgets/responsive_card_grid.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/shimmer.dart';
 import 'package:dna/island_app/widgets/state_views.dart';
 import 'package:dna/island_app/widgets/world_card_tile.dart';
 import 'package:dna/island_app/world_detail_page.dart';
 import 'package:dna/island_app/world_import_sink.dart';
 import 'package:dna/theme/tokens.dart';
-import 'package:dna/widgets/paged_controller.dart';
 
 /// 世界卡列表的筛选条件：排序 / 标签。
 ///
@@ -31,8 +27,10 @@ class WorldsQuery {
 }
 
 /// 世界卡列表加载器（测试可注入）。返回分页对象（items / has_next）。
-typedef WorldsLoader =
-    Future<Map<String, dynamic>> Function(int page, WorldsQuery query);
+typedef WorldsLoader = Future<Map<String, dynamic>> Function(
+  int page,
+  WorldsQuery query,
+);
 
 /// 社区「世界」栏目：探索页形态 —— 排序 / 标签筛选 + 卡片网格 + 无限分页。
 ///
@@ -73,26 +71,14 @@ class _WorldsBodyState extends State<WorldsBody> {
     ('copies', '最多复制'),
   ];
 
-  /// 世界卡列表的分页状态（首屏 / 加载更多 / 没有更多 / 错误）统一由
-  /// [PagedController] 管，页面只提供「怎么取一页」。
-  late final PagedController<WorldCardSummary> _paged =
-      PagedController<WorldCardSummary>(
-        fetch: (int page) async {
-          final Map<String, dynamic> data = await _fetch(page);
-          return PagedResult<WorldCardSummary>(
-            items: _parse(data),
-            hasMore: data['has_next'] == true,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '世界列表加载失败，下拉重试',
-      );
-
-  /// 标签筛选条的标签：**一次性全量**拉取，不是分页列表，所以不套
-  /// [PagedController]（见 [_loadTags]）。
+  final List<WorldCardSummary> _items = <WorldCardSummary>[];
   List<({String tag, int count})> _tags = const <({String tag, int count})>[];
+
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasNext = false;
+  int _page = 1;
+  String? _error;
 
   WorldsQuery _query = const WorldsQuery();
 
@@ -100,13 +86,7 @@ class _WorldsBodyState extends State<WorldsBody> {
   void initState() {
     super.initState();
     _loadTags();
-    _paged.refresh();
-  }
-
-  @override
-  void dispose() {
-    _paged.dispose();
-    super.dispose();
+    _reload();
   }
 
   Future<void> _loadTags() async {
@@ -141,15 +121,55 @@ class _WorldsBodyState extends State<WorldsBody> {
         .toList();
   }
 
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _hasNext = false;
+    });
+    try {
+      final Map<String, dynamic> data = await _fetch(1);
+      if (!mounted) return;
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(_parse(data));
+        _page = 1;
+        _hasNext = data['has_next'] == true;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '世界列表加载失败，下拉重试';
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasNext) return;
+    setState(() => _loadingMore = true);
+    try {
+      final Map<String, dynamic> data = await _fetch(_page + 1);
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(_parse(data));
+        _page += 1;
+        _hasNext = data['has_next'] == true;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
   void _setFilter({String? sort, String? tag}) {
     final String nextSort = sort ?? _query.sort;
     final String nextTag = tag ?? _query.tag;
     if (nextSort == _query.sort && nextTag == _query.tag) return;
     setState(() => _query = WorldsQuery(sort: nextSort, tag: nextTag));
-    // 换了筛选，旧结果立即作废：控制器「失败不清列表」是给翻页用的，
-    // 这里必须清掉，否则新筛选失败会把上一个筛选的卡留在屏幕上。
-    _paged.items.clear();
-    _paged.refresh();
+    _reload();
   }
 
   void _openDetail(WorldCardSummary item) {
@@ -172,10 +192,14 @@ class _WorldsBodyState extends State<WorldsBody> {
   @override
   Widget build(BuildContext context) {
     return AppRefreshIndicator(
-      onRefresh: () => _paged.refresh(),
-      // 触底加载走共享封装（阈值 = 列表页默认的 kLoadMoreThreshold）。
-      child: loadMoreListener(
-        onReachEnd: () => _paged.loadMore(),
+      onRefresh: _reload,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification n) {
+          if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+            _loadMore();
+          }
+          return false;
+        },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: _buildSlivers(context),
@@ -191,18 +215,13 @@ class _WorldsBodyState extends State<WorldsBody> {
       const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.sm)),
     ];
 
-    if (_paged.isLoading) {
+    if (_loading) {
       slivers.add(SliverToBoxAdapter(child: _skeleton(context)));
-    } else if (_paged.error != null) {
+    } else if (_error != null) {
       slivers.add(
-        SliverToBoxAdapter(
-          child: ErrorState(
-            message: _paged.error!,
-            onRetry: () => _paged.refresh(),
-          ),
-        ),
+        SliverToBoxAdapter(child: ErrorState(message: _error!, onRetry: _reload)),
       );
-    } else if (_paged.items.isEmpty) {
+    } else if (_items.isEmpty) {
       slivers.add(
         SliverToBoxAdapter(
           child: Padding(
@@ -223,8 +242,8 @@ class _WorldsBodyState extends State<WorldsBody> {
         ),
       );
     } else {
-      slivers.add(_gridSliver(context));
-      if (_paged.isLoadingMore) {
+      slivers.add(SliverToBoxAdapter(child: _grid(context)));
+      if (_loadingMore) {
         slivers.add(
           const SliverToBoxAdapter(
             child: Padding(
@@ -234,7 +253,7 @@ class _WorldsBodyState extends State<WorldsBody> {
           ),
         );
       }
-      if (!_paged.hasMore && _paged.items.length > 12) {
+      if (!_hasNext && _items.length > 12) {
         slivers.add(
           SliverToBoxAdapter(
             child: Padding(
@@ -254,19 +273,11 @@ class _WorldsBodyState extends State<WorldsBody> {
       }
     }
 
-    slivers.add(
-      const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)),
-    );
+    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)));
     return slivers;
   }
 
-  /// 第 1 行：排序。互斥 2 项、常显 → SegmentedButton。
-  ///
-  /// 第 1 行：排序与「清除筛选」在**同一行**（回滚 R6：此前被拆成两行，
-  /// 还把「清除筛选」挪到了标签行）。
-  ///
-  /// 控件换型保留（比较排序用 SegmentedButton，与探索/茶馆/评论/搜索一致），
-  /// 命中区也保留 ≥40dp（不套 compact，默认就是 40）。
+  /// 第 1 行：排序（与角色卡探索页同一套胶囊样式）。
   Widget _filterBar(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -278,11 +289,11 @@ class _WorldsBodyState extends State<WorldsBody> {
       child: _HorizontalPills(
         children: <Widget>[
           if (_query.hasFilter)
-            // 「清除筛选」是动作不是筛选项：低强调 TextButton（审计 3.5）。
-            TextButton.icon(
-              onPressed: () => _setFilter(tag: ''),
-              icon: const Icon(Icons.close, size: AppSize.iconInline),
-              label: const Text('清除筛选'),
+            _Pill(
+              label: '清除筛选',
+              icon: Icons.close,
+              selected: false,
+              onTap: () => _setFilter(tag: ''),
             )
           else
             Text(
@@ -292,22 +303,21 @@ class _WorldsBodyState extends State<WorldsBody> {
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
-          AppSpacing.wXs,
-          SegmentedButton<String>(
-            segments: <ButtonSegment<String>>[
-              for (final (String key, String label) in _sorts)
-                ButtonSegment<String>(value: key, label: Text(label)),
-            ],
-            selected: <String>{_query.sort},
-            onSelectionChanged: (Set<String> picked) =>
-                _setFilter(sort: picked.first),
-          ),
+          const SizedBox(width: AppSpacing.xs),
+          for (final (String key, String label) in _sorts) ...<Widget>[
+            _Pill(
+              label: label,
+              selected: _query.sort == key,
+              onTap: () => _setFilter(sort: key),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
         ],
       ),
     );
   }
 
-  /// 第 2 行：热门标签（集合筛选 → FilterChip）。
+  /// 第 2 行：热门标签。
   Widget _tagBar(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -318,58 +328,71 @@ class _WorldsBodyState extends State<WorldsBody> {
       ),
       child: _HorizontalPills(
         children: <Widget>[
-          // 「清除筛选」回到第 1 行（与排序同行），标签行只放标签 ——
-          // 这是回滚 R6 前的原结构。
-          FilterChip(
-            label: const Text('#全部'),
+          _Pill(
+            label: '#全部',
             selected: _query.tag.isEmpty,
-            onSelected: (_) => _setFilter(tag: ''),
+            onTap: () => _setFilter(tag: ''),
           ),
-          AppSpacing.wXs,
+          const SizedBox(width: AppSpacing.xs),
           for (final ({String tag, int count}) t in _tags) ...<Widget>[
-            FilterChip(
-              label: Text('#${t.tag} ${t.count}'),
+            _Pill(
+              label: '#${t.tag} ${t.count}',
               selected: _query.tag == t.tag,
-              onSelected: (_) =>
-                  _setFilter(tag: _query.tag == t.tag ? '' : t.tag),
+              onTap: () => _setFilter(tag: _query.tag == t.tag ? '' : t.tag),
             ),
-            AppSpacing.wXs,
+            const SizedBox(width: AppSpacing.xs),
           ],
         ],
       ),
     );
   }
 
-  /// 瀑布流（真正的 sliver）：列间错落交给 [SliverMasonryGrid]。
+  /// 瀑布流：按列轮流投放，每列高度自然参差。
   ///
-  /// 以前是「`Row` 里塞 N 个 `Column`，按 `i % columns` 分桶」，整块套在
-  /// `SliverToBoxAdapter` 里：
-  /// * **没有懒构建** —— 一次性把所有卡片都建出来；
-  /// * **读屏顺序错** —— 按列读，用户听到的是「第 1 列全部、再第 2 列全部」；
-  /// * 列高靠手工对齐，卡片改版就得跟着改分桶逻辑。
-  /// 换成 sliver 后三件事一起解决（审计 3.3）。
-  ///
-  /// 列数仍走全模块唯一那套算法（[cardGridMetrics]），只是这里卡片高度由
-  /// 内容决定，所以只取它的 `columns`。
-  Widget _gridSliver(BuildContext context) {
-    return SliverPadding(
+  /// 不用 GridView / Wrap：前者每行等高（长简介被裁），后者按行对齐（留白很丑）。
+  /// 这里让卡片按内容自己长，列与列之间错落。
+  Widget _grid(BuildContext context) {
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          final int columns = cardGridMetrics(
-            constraints.crossAxisExtent,
-            minColumnWidth: 220,
-            maxColumns: kCardGridMaxColumns,
-          ).columns;
-          return SliverMasonryGrid.count(
-            crossAxisCount: columns,
-            mainAxisSpacing: AppSpacing.md,
-            crossAxisSpacing: AppSpacing.md,
-            childCount: _paged.items.length,
-            itemBuilder: (BuildContext context, int index) {
-              final WorldCardSummary w = _paged.items[index];
-              return WorldCardTile(world: w, onTap: () => _openDetail(w));
-            },
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double width = constraints.maxWidth;
+          final int columns = (width ~/ 220).clamp(2, 6);
+          const double spacing = AppSpacing.md;
+          final double itemWidth =
+              (width - spacing * (columns - 1)) / columns;
+
+          final List<List<Widget>> buckets = List<List<Widget>>.generate(
+            columns,
+            (_) => <Widget>[],
+          );
+          for (int i = 0; i < _items.length; i++) {
+            final WorldCardSummary w = _items[i];
+            buckets[i % columns].add(
+              Padding(
+                padding: const EdgeInsets.only(bottom: spacing),
+                child: WorldCardTile(
+                  world: w,
+                  onTap: () => _openDetail(w),
+                ),
+              ),
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (int c = 0; c < columns; c++) ...<Widget>[
+                if (c > 0) const SizedBox(width: spacing),
+                SizedBox(
+                  width: itemWidth,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: buckets[c],
+                  ),
+                ),
+              ],
+            ],
           );
         },
       ),
@@ -384,12 +407,7 @@ class _WorldsBodyState extends State<WorldsBody> {
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final double width = constraints.maxWidth;
-          // 列数与真实瀑布流共用 cardGridMetrics（同一套算法，不再手写）。
-          final int columns = cardGridMetrics(
-            width,
-            minColumnWidth: 220,
-            maxColumns: kCardGridMaxColumns,
-          ).columns;
+          final int columns = (width ~/ 220).clamp(2, 6);
           const double spacing = AppSpacing.md;
           final double itemWidth = (width - spacing * (columns - 1)) / columns;
           return Shimmer(
@@ -432,5 +450,54 @@ class _HorizontalPills extends StatelessWidget {
   }
 }
 
-// 筛选胶囊（_Pill）已删除：排序改用 SegmentedButton、标签筛选用 M3 原生
-// FilterChip（与角色卡探索页同一套控件）。
+/// 单个筛选胶囊。
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? scheme.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (icon != null) ...<Widget>[
+              Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: selected
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,7 +1,8 @@
 import 'package:animations/animations.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
+import 'package:dna/widgets/liquid_glass.dart';
 
 /// 容器变换跳转:点击处的小容器平滑放大为整页,返回时缩回原位。
 ///
@@ -35,6 +36,7 @@ class AppContainer<T extends Object?> extends StatelessWidget {
     this.duration,
     this.tappable = true,
     this.onClosed,
+    this.closedGlass = true,
   });
 
   /// 关闭态:列表里的卡片 / 按钮(原样搬入,不再包 InkWell)。
@@ -71,28 +73,52 @@ class AppContainer<T extends Object?> extends StatelessWidget {
   /// 容器关闭(缩回原位)时回传的结果,透传给 [OpenContainer.onClosed]。
   final void Function(T? result)? onClosed;
 
+  /// 关闭态外框是否由本容器自己铺一层 [LiquidGlass]。
+  ///
+  /// 默认 true：卡片本身就是玻璃。侧边栏那几行外面已经套了统一的玻璃
+  /// 外壳,这里必须传 false —— 否则两层玻璃叠在一起,会多出一圈内描边,
+  /// 看上去像"框里又有一个框"。
+  final bool closedGlass;
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme cs = theme.colorScheme;
     // OpenContainer 不读全局 cardTheme:封闭态的形状/底色手动对齐,
-    // 保证它替换 Card 后,静止外观与改造前逐像素一致。
+    // 保证它替换 Card 后,静止外观与改造前一致。
     final CardThemeData card = theme.cardTheme;
+    final ShapeBorder closed = closedShape ??
+        card.shape ??
+        RoundedRectangleBorder(borderRadius: AppRadius.mdAll);
+    final BorderRadius closedRadius = closed is RoundedRectangleBorder
+        ? closed.borderRadius.resolve(Directionality.of(context))
+        : AppRadius.mdAll;
     return OpenContainer<T>(
       transitionDuration: duration ?? AppMotion.transform,
       transitionType: ContainerTransitionType.fade,
-      // 封闭态底色对齐 Card 默认(M3 = surfaceContainerLow);源容器
-      // 飞行中途过渡到页面背景 surface,不闪白。
-      closedColor: card.color ?? cs.surfaceContainerLow,
+      // 封闭态改由 LiquidGlass 画（厚度渐变 + 高光 + 折射边）:
+      // 这里底色必须透明,否则玻璃下面会垫一层死色,高光就浮不起来。
+      closedColor: Colors.transparent,
       middleColor: cs.surface,
       openColor: cs.surface,
       closedElevation: card.elevation ?? 0,
       openElevation: 0,
-      closedShape:
-          closedShape ??
-          card.shape ??
-          RoundedRectangleBorder(borderRadius: AppRadius.mdAll),
-      closedBuilder: closedBuilder,
+      closedShape: closed,
+      closedBuilder: (BuildContext context, VoidCallback open) {
+        final Widget inner = closedBuilder(context, open);
+        if (!closedGlass) return inner;
+        return LiquidGlass(
+          borderRadius: closedRadius,
+          tint: cs.primary,
+          // 真玻璃：卡片后面就是应用背景，糊一下才有厚度。
+          blur: 14,
+          lite: true,
+          fill: Theme.of(context).brightness == Brightness.dark
+              ? AppSurfaces.glassFillWeak
+              : null,
+          child: inner,
+        );
+      },
       openBuilder: openBuilder,
       tappable: tappable,
       onClosed: onClosed,

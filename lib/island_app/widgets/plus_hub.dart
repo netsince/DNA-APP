@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 
@@ -120,7 +120,7 @@ class _PlusHubOverlayState extends State<PlusHubOverlay>
                       child: BackdropFilter(
                         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                         child: ColoredBox(
-                          color: cs.scrim.withValues(alpha: AppAlpha.a55),
+                          color: cs.scrim.withValues(alpha: 0.55),
                         ),
                       ),
                     ),
@@ -157,8 +157,8 @@ class _PlusHubOverlayState extends State<PlusHubOverlay>
                                 icon: Icons.badge_outlined,
                                 title: '发布角色卡',
                                 description: '创建与共享全新 AI 属性卡',
-                                onTap: () =>
-                                    widget.onSelect(PlusHubChoice.publishCard),
+                                onTap: () => widget
+                                    .onSelect(PlusHubChoice.publishCard),
                               ),
                               AppSpacing.hMd,
                               PlusHubButton(

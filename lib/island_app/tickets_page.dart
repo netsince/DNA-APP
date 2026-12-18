@@ -1,29 +1,20 @@
-import '../widgets/memo_image.dart';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/island_app/utils/attachment_intake.dart';
-
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
-import 'package:dna/widgets/wide_body.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/widgets/paged_controller.dart';
-import 'package:dna/widgets/paged_list_body.dart';
-import '../widgets/form_draft.dart';
-import '../widgets/form_fields.dart';
-import '../widgets/submit_form.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import '../theme/tokens.dart';
 
 /// 工单状态标签映射。
 String ticketStatusLabel(String status) => switch (status) {
-  'open' => '待处理',
-  'replied' => '已回复',
-  'closed' => '已关闭',
-  _ => '待处理',
-};
+      'open' => '待处理',
+      'replied' => '已回复',
+      'closed' => '已关闭',
+      _ => '待处理',
+    };
 
 /// 我的工单入口页：列表 + 状态筛选 + 新建。
 class TicketsPage extends StatefulWidget {
@@ -34,49 +25,57 @@ class TicketsPage extends StatefulWidget {
 }
 
 class _TicketsPageState extends State<TicketsPage> {
-  /// 工单列表的分页状态（首屏 / 加载更多 / 没有更多 / 错误）统一由
-  /// [PagedController] 管，本页只提供「怎么取一页」。
-  ///
-  /// 接口返回的是**记录类型**（items / page / pages / total / hasNext），
-  /// 交给类型推断，不自造类型名。
-  late final PagedController<Map<String, dynamic>> _paged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final result = await ApiClient.instance.getMyTickets(
-            page: page,
-            status: _status,
-          );
-          return PagedResult<Map<String, dynamic>>(
-            items: result.items,
-            hasMore: result.hasNext,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '工单列表加载失败，请稍后重试',
-      );
-
+  final List<Map<String, dynamic>> _tickets = <Map<String, dynamic>>[];
   String _status = 'all';
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _page = 0;
 
   @override
   void initState() {
     super.initState();
-    _paged.refresh();
+    _load(reset: true);
   }
 
-  @override
-  void dispose() {
-    _paged.dispose();
-    super.dispose();
+  Future<void> _load({bool reset = false}) async {
+    if (_loadingMore || (!reset && _noMore)) return;
+    setState(() {
+      if (reset) {
+        _loading = true;
+      } else {
+        _loadingMore = true;
+      }
+    });
+    try {
+      final r = await ApiClient.instance.getMyTickets(
+          page: reset ? 1 : _page + 1, status: _status);
+      if (!mounted) return;
+      setState(() {
+        if (reset) _tickets.clear();
+        _tickets.addAll(r.items);
+        _page = reset ? 1 : _page + 1;
+        _noMore = r.items.isEmpty || !r.hasNext;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+      });
+    }
   }
 
   void _setStatus(String s) {
-    setState(() => _status = s);
-    // 换了状态筛选，旧结果立即作废：控制器「失败不清列表」是给翻页用的，
-    // 这里必须清掉，否则新筛选失败会把上一个状态的工单留在屏幕上。
-    _paged.items.clear();
-    _paged.refresh();
+    setState(() {
+      _status = s;
+      _page = 0;
+      _noMore = false;
+      _tickets.clear();
+    });
+    _load(reset: true);
   }
 
   Future<void> _openDetail(Map<String, dynamic> t) async {
@@ -85,20 +84,21 @@ class _TicketsPageState extends State<TicketsPage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => TicketDetailPage(ticketId: id)),
     );
-    if (mounted) _paged.refresh();
+    if (mounted) _load(reset: true);
   }
 
   Future<void> _openNew() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const NewTicketPage()));
-    if (mounted) _paged.refresh();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const NewTicketPage()),
+    );
+    if (mounted) _load(reset: true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('我的工单')),
+      appBar: AppBar(title: const Text('我的工单'), centerTitle: true),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openNew,
         icon: const Icon(Icons.add),
@@ -108,40 +108,52 @@ class _TicketsPageState extends State<TicketsPage> {
         children: <Widget>[
           _statusBar(),
           const Divider(height: 1),
-          Expanded(child: _buildList(context)),
+          Expanded(
+            child: _loading && _tickets.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : _tickets.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const Icon(Icons.support_agent,
+                                size: 40, color: Colors.grey),
+                            const SizedBox(height: 8),
+                            Text('暂无工单',
+                                style: TextStyle(
+                                    color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                      )
+                    : AppRefreshIndicator(
+                        onRefresh: () => _load(reset: true),
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (n) {
+                            if (n.metrics.pixels >=
+                                n.metrics.maxScrollExtent - 400) {
+                              _load();
+                            }
+                            return false;
+                          },
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(8),
+                            itemCount: _tickets.length + (_loadingMore ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index >= _tickets.length) {
+                                return const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Center(
+                                      child: CircularProgressIndicator()),
+                                );
+                              }
+                              return _ticketTile(_tickets[index]);
+                            },
+                          ),
+                        ),
+                      ),
+          ),
         ],
       ),
-    );
-  }
-
-  /// 列表区：加载中 / 失败（可重试）/ 空 / 有数据，四态分开。
-  ///
-  /// 失败必须与「暂无工单」分开：以前请求失败只复位 loading，用户看到的是
-  /// 「你没有工单」这个错误结论，而且没有任何恢复路径。
-  Widget _buildList(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    // 五态 + 下拉刷新 + 触底加载交给 PagedListBody（原先这里手写 58 行）。
-    return PagedListBody<Map<String, dynamic>>(
-      controller: _paged,
-      padding: EdgeInsets.zero,
-      separator: (_, _) => const Divider(height: 1, indent: AppSpacing.lg),
-      empty: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.support_agent,
-              size: AppSize.iconEmptyCompact,
-              // 空态图标用 outline：不抢正文、又是语义色（审计 4.4）。
-              color: scheme.outline,
-            ),
-            const SizedBox(height: 8),
-            Text('暂无工单', style: TextStyle(color: scheme.onSurfaceVariant)),
-          ],
-        ),
-      ),
-      itemBuilder: (BuildContext context, int index) =>
-          _ticketTile(_paged.items[index]),
     );
   }
 
@@ -194,48 +206,43 @@ class _TicketsPageState extends State<TicketsPage> {
       _ => null,
     };
 
-    // 裸 ListTile：工单列表是结构同构、需要线性扫读的集合，
-    // 每行一张卡只会把「一屏能看几条」换成「一屏几个框」（审计 3.3）。
-    return ListTile(
-      contentPadding: AppInsets.tile,
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (preview.isNotEmpty)
-            Text(preview, maxLines: 2, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 4),
-          Row(
-            children: <Widget>[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (preview.isNotEmpty)
+              Text(preview,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 4),
+            Row(
+              children: <Widget>[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: chipBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(ticketStatusLabel(status),
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: chipFg)),
                 ),
-                decoration: BoxDecoration(
-                  color: chipBg,
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                ),
-                child: Text(
-                  ticketStatusLabel(status),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: chipFg),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _fmtDate(updated),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ],
+                const Spacer(),
+                Text(_fmtDate(updated),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ],
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openDetail(t),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => _openDetail(t),
     );
   }
 
@@ -254,38 +261,25 @@ class NewTicketPage extends StatefulWidget {
 }
 
 class _NewTicketPageState extends State<NewTicketPage> {
-  // 两个文本字段的控制器统一由草稿持有（页面不再各 new 一个）。
-  final FormDraft _draft = FormDraft(
-    textFields: const <String>['title', 'content'],
-  );
-
-  // 一次性提交的忙态 + 失败原因（原因就地显示，不再只弹一句 snackbar）。
-  final SubmitFormState _submit = SubmitFormState();
-
+  final _formKey = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _content = TextEditingController();
   List<Map<String, dynamic>> _categories = const <Map<String, dynamic>>[];
   int? _categoryId;
   XFile? _image;
+  bool _submitting = false;
   final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
-    // 提交态变了就重建：顶栏按钮转圈 / 顶部横幅出现或消失。
-    _submit.addListener(_onSubmitChanged);
     _loadCategories();
-  }
-
-  /// 提交态（忙 / 失败原因）变了就重建。
-  void _onSubmitChanged() {
-    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    // 只摘监听、不 dispose _submit：提交请求可能在页面 pop 之后才回来，
-    // 那时 run() 还会 notifyListeners()。
-    _submit.removeListener(_onSubmitChanged);
-    _draft.dispose();
+    _title.dispose();
+    _content.dispose();
     super.dispose();
   }
 
@@ -301,12 +295,32 @@ class _NewTicketPageState extends State<NewTicketPage> {
 
   Future<void> _pickImage() async {
     try {
-      final picked = await pickImageFile(_picker);
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 82,
+      );
       if (!mounted) return;
       setState(() => _image = picked);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _snack('选择图片失败：${describeError(e)}');
+      _snack('选择图片失败');
+    }
+  }
+
+  String? _mimeOf(String ext) {
+    switch (ext.toLowerCase()) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
+      case 'png':
+      default:
+        return 'image/png';
     }
   }
 
@@ -315,44 +329,42 @@ class _NewTicketPageState extends State<NewTicketPage> {
     if (file == null) return null;
     try {
       final bytes = await file.readAsBytes();
-      return dataUrlFor(ext: extensionOfFileName(file.name), bytes: bytes);
+      final ext = file.name.contains('.') ? file.name.split('.').last : 'png';
+      return 'data:${_mimeOf(ext)};base64,${base64Encode(bytes)}';
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _onSubmit() async {
-    // 必填校验落在「主题」字段上（文案与时机同原来的 Form validator）。
-    if (!_draft.validateRequired(const <(String, String)>[
-      ('title', '请填写工单主题'),
-    ])) {
-      setState(() {});
-      return;
-    }
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     if (!AuthSession.instance.isLoggedIn) {
       _snack('请先登录');
       return;
     }
-    await _submit.run(
-      errorPrefix: '提交失败',
-      action: () async {
-        final image = await _readImage();
-        await ApiClient.instance.createTicket(
-          title: _draft.text('title'),
-          content: _draft.text('content'),
-          categoryId: _categoryId,
-          imageData: image,
-        );
-        if (!mounted) return;
-        _snack('工单已提交，请等待管理员回复');
-        Navigator.of(context).pop(true);
-      },
-    );
+    setState(() => _submitting = true);
+    try {
+      final image = await _readImage();
+      await ApiClient.instance.createTicket(
+        title: _title.text.trim(),
+        content: _content.text.trim(),
+        categoryId: _categoryId,
+        imageData: image,
+      );
+      if (!mounted) return;
+      _snack('工单已提交，请等待管理员回复');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      _snack('提交失败：$e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -363,92 +375,81 @@ class _NewTicketPageState extends State<NewTicketPage> {
         actions: <Widget>[
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            // 忙时禁用并转圈（占位尺寸不变，按钮不跳）。
-            child: FormSubmitButton(
-              label: '提交',
-              busy: _submit.busy,
-              onPressed: _onSubmit,
-            ),
+            child: _submitting
+                ? const Center(child: CircularProgressIndicator())
+                : FilledButton(onPressed: _submit, child: const Text('提交')),
           ),
         ],
       ),
-      body: ListView(
-        padding: AppInsets.card,
-        children: <Widget>[
-          // 提交失败的真实原因就地显示（不再只弹一句「提交失败」）。
-          FormErrorBanner(
-            message: _submit.errorText,
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-          ),
-          if (_categories.isNotEmpty) ...<Widget>[
-            DropdownButtonFormField<int>(
-              initialValue: _categoryId,
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            if (_categories.isNotEmpty) ...<Widget>[
+              DropdownButtonFormField<int>(
+                initialValue: _categoryId,
+                decoration: const InputDecoration(
+                  labelText: '分类（可选）',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final c in _categories)
+                    DropdownMenuItem<int>(
+                      value: (c['id'] as num?)?.toInt(),
+                      child: Text((c['name'] ?? '').toString()),
+                    ),
+                ],
+                onChanged: (v) => _categoryId = v,
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextFormField(
+              controller: _title,
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? '请填写工单主题' : null,
               decoration: const InputDecoration(
-                labelText: '分类（可选）',
+                labelText: '主题 *',
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
-              items: [
-                for (final c in _categories)
-                  DropdownMenuItem<int>(
-                    value: (c['id'] as num?)?.toInt(),
-                    child: Text((c['name'] ?? '').toString()),
-                  ),
-              ],
-              onChanged: (v) => _categoryId = v,
             ),
             const SizedBox(height: 12),
-          ],
-          FormTextField(
-            draft: _draft,
-            id: 'title',
-            label: '主题 *',
-            isDense: true,
-            border: const OutlineInputBorder(),
-            // 一输入就把该字段的必填错误清掉（重建归页面）。
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          // 问题描述保留原 TextFormField：多行标签靠 alignLabelWithHint 顶到
-          // 首行，共享的 FormTextField 没有透传这个参数，换过去标签会回到垂直
-          // 居中（观感变化），所以只把控制器换成草稿里的那一个。
-          TextFormField(
-            controller: _draft.controller('content'),
-            maxLines: 5,
-            decoration: const InputDecoration(
-              labelText: '问题描述',
-              hintText: '请详细描述你遇到的问题（也可只传图）',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: <Widget>[
-              if (_image != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
-                  child: Image.file(
-                    File(_image!.path),
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-              if (_image != null) const SizedBox(width: 12),
-              TextButton.icon(
-                onPressed: _pickImage,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(_image != null ? '更换图片' : '添加图片（可选）'),
+            TextFormField(
+              controller: _content,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: '问题描述',
+                hintText: '请详细描述你遇到的问题（也可只传图）',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(),
               ),
-              if (_image != null)
-                TextButton(
-                  onPressed: () => setState(() => _image = null),
-                  child: const Text('移除'),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: <Widget>[
+                if (_image != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.file(File(_image!.path),
+                        width: 80, height: 80, fit: BoxFit.cover),
+                  ),
+                if (_image != null) const SizedBox(width: 12),
+                TextButton.icon(
+                  onPressed: _pickImage,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text(_image != null ? '更换图片' : '添加图片（可选）'),
                 ),
-            ],
-          ),
-        ],
+                if (_image != null)
+                  TextButton(
+                    onPressed: () => setState(() => _image = null),
+                    child: const Text('移除'),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -497,9 +498,9 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
         _ticket = d;
         _messages = messages is List
             ? messages
-                  .whereType<Map>()
-                  .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                  .toList()
+                .whereType<Map>()
+                .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+                .toList()
             : <Map<String, dynamic>>[];
         _loading = false;
       });
@@ -512,12 +513,32 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
 
   Future<void> _pickImage() async {
     try {
-      final picked = await pickImageFile(_picker);
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 82,
+      );
       if (!mounted) return;
       setState(() => _image = picked);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _snack('选择图片失败：${describeError(e)}');
+      _snack('选择图片失败');
+    }
+  }
+
+  String? _mimeOf(String ext) {
+    switch (ext.toLowerCase()) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
+      case 'png':
+      default:
+        return 'image/png';
     }
   }
 
@@ -526,7 +547,8 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     if (file == null) return null;
     try {
       final bytes = await file.readAsBytes();
-      return dataUrlFor(ext: extensionOfFileName(file.name), bytes: bytes);
+      final ext = file.name.contains('.') ? file.name.split('.').last : 'png';
+      return 'data:${_mimeOf(ext)};base64,${base64Encode(bytes)}';
     } catch (_) {
       return null;
     }
@@ -541,11 +563,8 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     }
     setState(() => _sending = true);
     try {
-      await ApiClient.instance.replyTicket(
-        widget.ticketId,
-        content: content,
-        imageData: image,
-      );
+      await ApiClient.instance.replyTicket(widget.ticketId,
+          content: content, imageData: image);
       if (!mounted) return;
       _replyController.clear();
       setState(() => _image = null);
@@ -584,7 +603,7 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -594,29 +613,26 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     final status = (_ticket?['status'] ?? 'open').toString();
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          title.isEmpty ? '工单详情' : title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(title.isEmpty ? '工单详情' : title,
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+        centerTitle: true,
         actions: <Widget>[
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: switch (status) {
                     'replied' => scheme.primaryContainer,
                     'closed' => scheme.surfaceContainerHighest,
                     _ => scheme.tertiaryContainer,
                   },
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(
-                  ticketStatusLabel(status),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
+                child: Text(ticketStatusLabel(status),
+                    style: Theme.of(context).textTheme.labelSmall),
               ),
             ),
           ),
@@ -630,14 +646,12 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
                   Container(
                     width: double.infinity,
                     color: scheme.surfaceContainerHighest,
-                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    padding: const EdgeInsets.all(8),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: <Widget>[
-                        Text(
-                          '此工单已关闭',
-                          style: TextStyle(color: scheme.onSurfaceVariant),
-                        ),
+                        Text('此工单已关闭',
+                            style: TextStyle(color: scheme.onSurfaceVariant)),
                         const SizedBox(width: 8),
                         TextButton(
                           onPressed: _reopen,
@@ -650,24 +664,17 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
                   child: _messages.isEmpty
                       ? const Center(child: Text('暂无消息'))
                       : ListView.builder(
-                          padding: const EdgeInsets.all(AppSpacing.md),
+                          padding: const EdgeInsets.all(12),
                           itemCount: _messages.length,
                           itemBuilder: (context, index) =>
                               _messageBubble(_messages[index]),
                         ),
                 ),
-                if (!_closed) _replyBar(),
+                if (!_closed)
+                  _replyBar(),
               ],
             ),
     );
-  }
-
-  /// 气泡最大宽度：窄屏取屏宽 78%，宽屏按阅读宽度封顶。
-  double _bubbleMaxWidth(BuildContext context) {
-    final double screen = MediaQuery.sizeOf(context).width;
-    final double reading = WideContent.reading.maxWidth;
-    final double byScreen = screen * 0.78;
-    return byScreen < reading ? byScreen : reading;
   }
 
   Widget _messageBubble(Map<String, dynamic> m) {
@@ -677,36 +684,38 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     final content = (m['content'] ?? '').toString();
     final sender = (m['sender_name'] ?? '').toString();
     final created = (m['created_at'] ?? '').toString();
-    final time = created.length >= 16 ? created.substring(0, 16) : created;
+    final time = created.length >= 16
+        ? created.substring(0, 16)
+        : created;
     final image = (m['image'] ?? '').toString();
 
     final bubbleColor = isUser
         ? scheme.primaryContainer
         : scheme.surfaceContainerHighest;
-    final textColor = isUser ? scheme.onPrimaryContainer : scheme.onSurface;
+    final textColor = isUser
+        ? scheme.onPrimaryContainer
+        : scheme.onSurface;
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         constraints: BoxConstraints(
-          // 屏宽 78% 只在窄屏成立；宽屏下要按阅读宽度封顶，
-          // 否则 1920 宽时一行近百字（审计 3.4）。
-          maxWidth: _bubbleMaxWidth(context),
-        ),
+            maxWidth: MediaQuery.of(context).size.width * 0.78),
         margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: bubbleColor,
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
               isUser ? '我' : (sender.isEmpty ? '管理员' : sender),
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 4),
             if (content.isNotEmpty)
@@ -715,18 +724,14 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.xs),
+                  borderRadius: BorderRadius.circular(8),
                   child: _TicketImage(image: image),
                 ),
               ),
             const SizedBox(height: 4),
-            Text(
-              time,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontSize: AppFontSize.tiny,
-              ),
-            ),
+            Text(time,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant, fontSize: AppFontSize.tiny)),
           ],
         ),
       ),
@@ -738,7 +743,7 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.all(AppSpacing.sm),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: scheme.surface,
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
@@ -804,33 +809,21 @@ class _TicketImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (image.startsWith('data:')) {
-      final int target =
-          (180 * MediaQuery.devicePixelRatioOf(context)).clamp(180, 720).round();
-      final ImageProvider? provider =
-          MemoImage.dataUrl(image, cacheWidth: target);
-      if (provider == null) {
-        return const SizedBox(
+      try {
+        return Image.memory(
+          base64Decode(image.split(',').last),
           width: 180,
-          height: 120,
-          child: Icon(Icons.broken_image),
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox(
+              width: 180, height: 120, child: Icon(Icons.broken_image)),
         );
+      } catch (_) {
+        return const SizedBox(
+            width: 180, height: 120, child: Icon(Icons.broken_image));
       }
-      return Image(
-        image: provider,
-        width: 180,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => const SizedBox(
-          width: 180,
-          height: 120,
-          child: Icon(Icons.broken_image),
-        ),
-      );
     }
     // 服务器相对路径（目前后端返回的是 data URL，这里作兜底）。
     return const SizedBox(
-      width: 180,
-      height: 120,
-      child: Icon(Icons.image_outlined),
-    );
+        width: 180, height: 120, child: Icon(Icons.image_outlined));
   }
 }

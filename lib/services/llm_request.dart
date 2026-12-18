@@ -9,6 +9,7 @@ class LlmRequest {
     required this.apiKey,
     required this.model,
     required this.messages,
+    this.richMessages,
     this.temperature = 0.7,
     this.frequencyPenalty = 0.0,
     this.presencePenalty = 0.0,
@@ -26,7 +27,11 @@ class LlmRequest {
   final String baseUrl;
   final String apiKey;
   final String model;
-  final List<Map<String, dynamic>> messages;
+  final List<Map<String, String>> messages;
+
+  /// 多模态版本的消息（content 可以是 text / image_url 数组）。
+  /// 非空时优先使用：只有「最后一条是图片且模型支持视觉」才会出现。
+  final List<Map<String, dynamic>>? richMessages;
 
   final double temperature;
   final double frequencyPenalty;
@@ -57,7 +62,8 @@ class LlmRequest {
     String? baseUrl,
     String? apiKey,
     String? model,
-    List<Map<String, dynamic>>? messages,
+    List<Map<String, String>>? messages,
+    List<Map<String, dynamic>>? richMessages,
     double? temperature,
     double? frequencyPenalty,
     double? presencePenalty,
@@ -76,6 +82,7 @@ class LlmRequest {
       apiKey: apiKey ?? this.apiKey,
       model: model ?? this.model,
       messages: messages ?? this.messages,
+      richMessages: richMessages ?? this.richMessages,
       temperature: temperature ?? this.temperature,
       frequencyPenalty: frequencyPenalty ?? this.frequencyPenalty,
       presencePenalty: presencePenalty ?? this.presencePenalty,

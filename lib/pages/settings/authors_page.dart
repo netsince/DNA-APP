@@ -1,7 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:dna/widgets/fit_text.dart';
@@ -30,64 +29,16 @@ class _Author {
 /// 参与人员与分工。分工、别名、个人网站由各参与人员提供。
 const List<_Author> _kAuthors = <_Author>[
   _Author(
-    name: 'netSince.com',
-    website: 'netsince.com',
-  ),
-  _Author(
-    name: 'Yang Borui',
-    role: '开发 · 社区运营',
-    aliases: <String>['Roko', 'AIXIAOJI', 'Dr. Wise Goat'],
-    website: 'roko.nb6.ltd',
-  ),
-  _Author(
     name: '终LFFX',
-    role: '贡献者 · 前期社区搭建',
+    role: 'DNA ULTRA 定制版 · 开发',
+    aliases: <String>['YG'],
     website: 'https://dnaisland.nb6.ltd/user/终',
   ),
   _Author(
-    name: '太空虎设计',
-    role: '软件 LOGO 设计',
-  ),
-  _Author(
-    name: '辞安',
-    aliases: <String>['张明哲','老色皮','尼古喵喵'],
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/辞安',
-  ),
-  _Author(
-    name: '晨霧',
-    aliases: <String>['大陆兵力'],
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/Chengwu',
-  ),
-  _Author(
-    name: 'Hookfish',
-    aliases: <String>['雁鱼Sama','杂鱼'],
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/Hookfish',
-  ),
-  _Author(
-    name: '小意',
-    aliases: <String>['小意大利'],
-    role: '社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/小黎',
-  ),
-  _Author(
-    name: 'zwqq',
-    role: '前期社区搭建',
-    aliases: <String>['byz0225','抖M'],
-    website: 'https://dnaisland.nb6.ltd/user/byz0225',
-  ),
-  _Author(
-    name: '问问',
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/2933376189@qq.com',
-  ),
-
-  _Author(
-    name: '人r',
-    role: '第三个看板娘图标绘制',
-    website: 'https://dnaisland.nb6.ltd/user/人R',
+    name: 'Yang Borui',
+    role: '上游原作 · 开发 / 社区运营',
+    aliases: <String>['Roko', 'AIXIAOJI'],
+    website: 'roko.nb6.ltd',
   ),
 ];
 
@@ -101,7 +52,9 @@ class AuthorsPage extends StatelessWidget {
     if (uri == null) return;
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && context.mounted) {
-      showSnack(context, '无法打开链接：$target');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: FitText('无法打开链接：$target')),
+      );
     }
   }
 
@@ -111,9 +64,7 @@ class AuthorsPage extends StatelessWidget {
       appBar: AppBar(title: const FitText('参与人员名单')),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final double w = constraints.maxWidth > AppSize.pageMaxWidth
-              ? AppSize.pageMaxWidth
-              : constraints.maxWidth;
+          final double w = constraints.maxWidth > 900 ? 900 : constraints.maxWidth;
           return Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: w),
@@ -154,7 +105,7 @@ class _AuthorCard extends StatelessWidget {
       color: cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.a40)),
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),

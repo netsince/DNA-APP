@@ -1,6 +1,4 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../widgets/state_views.dart';
+import 'package:flutter/material.dart';
 
 import '../models/user_identity.dart';
 import '../state/app_controller.dart';
@@ -26,7 +24,7 @@ SectionPageData identitySection(AppController controller) {
   return SectionPageData(
     section: AppSection.identity,
     // 卡片列表:宽屏并排多列,内容列相应放宽。
-    contentMaxWidth: AppSize.pageMaxWidth,
+    contentMaxWidth: AppSize.cardGridMaxWidth,
     appBar: (BuildContext context) => AppBar(
       title: const FitText('身份'),
       actions: <Widget>[
@@ -71,18 +69,24 @@ class IdentityListBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller.dataChanges,
+      listenable: controller,
       builder: (BuildContext context, Widget? _) {
         final List<UserIdentity> identities = controller.identities;
 
         if (identities.isEmpty) {
-          return AppEmptyState(
-            icon: Icons.person_outline,
-            title: '暂无身份，先创建一个吧。',
-            description: '身份是你在对话里的立场，可以随时切换。',
-            actionLabel: '创建身份',
-            actionIcon: Icons.add,
-            onAction: onCreateIdentity,
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const FitText('暂无身份，先创建一个吧。'),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: onCreateIdentity,
+                  icon: const Icon(Icons.add),
+                  label: const FitText('创建身份'),
+                ),
+              ],
+            ),
           );
         }
 

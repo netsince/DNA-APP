@@ -4,24 +4,18 @@ import 'dart:io';
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/island_app/utils/attachment_intake.dart';
-import 'package:dna/island_app/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/image_gen_detail_page.dart';
 import 'package:dna/island_app/image_gen_failed_page.dart';
 import 'package:dna/island_app/points_page.dart';
-import 'package:dna/theme/app_dimensions.dart';
+import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/utils/auth_image.dart';
 import 'package:dna/island_app/utils/points_format.dart';
-import 'package:dna/widgets/wide_body.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/widgets/paged_controller.dart';
 import '../theme/tokens.dart';
 
 /// 生图工作台（App 端）：提示词 + 模型 + 张数 + 宽高比 + 参考图，
@@ -63,25 +57,11 @@ class _ImageGenBodyState extends State<ImageGenBody> {
   Timer? _pollTimer;
   final Set<int> _activeTaskIds = <int>{};
 
-  /// 历史记录列表的分页状态交给共享 [PagedController]；
-  /// 工作台参数（模型 / 点数 / 参考图）与任务轮询不归它管。
-  late final PagedController<Map<String, dynamic>> _logsPaged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          // 不传 include_failed：失败记录没有产出图，服务端一页 12 条里塞满失败记录时
-          // 这一页就一张图都没有（用户看到的是「完全没有生图记录」）。失败记录有单独入口。
-          final result = await ApiClient.instance.getImageGenLogs(page: page);
-          return PagedResult<Map<String, dynamic>>(
-            items: result.items,
-            hasMore: result.hasNext,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        // 工作台的记录区没有错误位（旧实现同样是静默失败），这里只是补全语义。
-        firstLoadError: '生成记录加载失败，请稍后重试',
-      );
+  final List<Map<String, dynamic>> _logs = <Map<String, dynamic>>[];
+  bool _logsLoading = false;
+  bool _logsNoMore = false;
+  bool _logsLoadingMore = false;
+  int _logsPage = 0;
 
   /// 防止首次激活信号重复触发加载。
   bool _loadInFlight = false;
@@ -110,7 +90,6 @@ class _ImageGenBodyState extends State<ImageGenBody> {
   void dispose() {
     widget.loadSignal?.removeListener(_onLoadSignal);
     _pollTimer?.cancel();
-    _logsPaged.dispose();
     _promptController.dispose();
     super.dispose();
   }
@@ -126,21 +105,16 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       final meta = await ApiClient.instance.getImageGenMeta();
       if (!mounted) return;
       final models = (meta['models'] is List)
-          ? (meta['models'] as List)
-                .whereType<Map>()
-                .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                .toList()
+          ? (meta['models'] as List).whereType<Map>().map((e) => e.map((k, v) => MapEntry(k.toString(), v))).toList()
           : <Map<String, dynamic>>[];
       setState(() {
         _models = models;
         _balance = parsePoints(meta['balance']);
         _maxRefs = (meta['max_references'] as num?)?.toInt() ?? 5;
-        _modelId ??= models.isNotEmpty
-            ? (models.first['id'] as num?)?.toInt()
-            : null;
+        _modelId ??= models.isNotEmpty ? (models.first['id'] as num?)?.toInt() : null;
         _loading = false;
       });
-      await _logsPaged.refresh();
+      await _loadLogs(reset: true);
       _ensurePolling();
     } catch (e) {
       if (!mounted) return;
@@ -153,7 +127,9 @@ class _ImageGenBodyState extends State<ImageGenBody> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg, duration: const Duration(seconds: 3));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
   }
 
   // ---------- 参考图 ----------
@@ -171,9 +147,9 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       setState(() {
         _refs = [..._refs, ...picked.take(remaining)];
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _snack('选择参考图失败：${describeError(e)}');
+      _snack('选择参考图失败');
     } finally {
       if (mounted) setState(() => _pickingRefs = false);
     }
@@ -184,12 +160,10 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     for (final f in _refs) {
       try {
         final bytes = await f.readAsBytes();
-        final ext = f.name.contains('.')
-            ? f.name.split('.').last.toLowerCase()
-            : 'png';
+        final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : 'png';
         payload.add(<String, dynamic>{
           'filename': f.name,
-          'mimetype': mimeForExtension(ext),
+          'mimetype': _mimeOf(ext),
           'data_b64': base64Encode(bytes),
         });
       } catch (_) {
@@ -197,6 +171,21 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       }
     }
     return payload;
+  }
+
+  String _mimeOf(String ext) {
+    switch (ext) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'png':
+      default:
+        return 'image/png';
+    }
   }
 
   // ---------- 生成 ----------
@@ -220,9 +209,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       return;
     }
     // 预估算积分，点数不足先弹引导（对齐网页版：不足时给「去获取积分」）。
-    final model = _models
-        .where((m) => (m['id'] as num?)?.toInt() == modelId)
-        .firstOrNull;
+    final model = _models.where((m) => (m['id'] as num?)?.toInt() == modelId).firstOrNull;
     final perImage = parsePoints(model?['points_per_image']);
     final estimated = perImage * Decimal.fromInt(_count);
     if (estimated > Decimal.zero && _balance < estimated) {
@@ -260,9 +247,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('点数不足'),
-        content: Text(
-          '本次预计消耗 ${formatPoints(estimated)} 点，当前余额 ${formatPoints(_balance)} 点。',
-        ),
+        content: Text('本次预计消耗 ${formatPoints(estimated)} 点，当前余额 ${formatPoints(_balance)} 点。'),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -284,10 +269,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
 
   // ---------- 轮询 ----------
   void _ensurePolling() {
-    _pollTimer ??= Timer.periodic(
-      const Duration(seconds: 4),
-      (_) => _pollTasks(),
-    );
+    _pollTimer ??= Timer.periodic(const Duration(seconds: 4), (_) => _pollTasks());
     _pollTasks();
   }
 
@@ -296,9 +278,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     try {
       final tasks = await ApiClient.instance.getActiveImageGenTasks();
       if (!mounted) return;
-      final returned = tasks
-          .map((t) => (t['id'] as num?)?.toInt() ?? -1)
-          .toSet();
+      final returned = tasks.map((t) => (t['id'] as num?)?.toInt() ?? -1).toSet();
       for (final id in [..._activeTaskIds]) {
         if (!returned.contains(id)) {
           _activeTaskIds.remove(id);
@@ -323,12 +303,46 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       if (status == 'succeeded') {
         final spent = parsePoints(detail['points_spent']);
         _snack('生图完成，消耗 ${formatPoints(spent)} 点');
-        await _logsPaged.refresh();
+        await _loadLogs(reset: true);
       } else {
         _snack('生图失败：${detail['error'] ?? '未知错误'}');
       }
     } catch (_) {
-      if (mounted) await _logsPaged.refresh();
+      if (mounted) await _loadLogs(reset: true);
+    }
+  }
+
+  // ---------- 历史日志 ----------
+  Future<void> _loadLogs({bool reset = false}) async {
+    if (_logsLoadingMore || (!reset && _logsNoMore)) return;
+    if (!mounted) return;
+    setState(() {
+      if (reset) {
+        _logsLoading = true;
+        _logsPage = 0;
+        _logsNoMore = false;
+      }
+      _logsLoadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _logsPage + 1;
+      final result = await ApiClient.instance
+          .getImageGenLogs(page: page, includeFailed: true);
+      if (!mounted) return;
+      setState(() {
+        if (reset) _logs.clear();
+        _logs.addAll(result.items);
+        _logsPage = page;
+        _logsNoMore = result.items.isEmpty || !result.hasNext;
+        _logsLoading = false;
+        _logsLoadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _logsLoading = false;
+        _logsLoadingMore = false;
+      });
     }
   }
 
@@ -340,14 +354,15 @@ class _ImageGenBodyState extends State<ImageGenBody> {
   /// 详情页的「同款生成」会把提示词 pop 回来，这里填进输入框。
   Future<void> _openLog(Map<String, dynamic> log) async {
     final String? prompt = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => ImageGenDetailPage(log: log)),
+      MaterialPageRoute<String>(
+        builder: (_) => ImageGenDetailPage(log: log),
+      ),
     );
     if (!mounted || prompt == null || prompt.isEmpty) return;
     setState(() {
       _promptController.text = prompt;
-      _promptController.selection = TextSelection.collapsed(
-        offset: _promptController.text.length,
-      );
+      _promptController.selection =
+          TextSelection.collapsed(offset: _promptController.text.length);
     });
     _snack('已填入原提示词，可直接再次生成');
   }
@@ -375,111 +390,79 @@ class _ImageGenBodyState extends State<ImageGenBody> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final itemCount = logs.length + (addLoadingMore ? 1 : 0);
-
-    //列数按可用宽度自适应。**只有自己滚动的网格才走 LayoutBuilder**：
-    //shrinkWrap: true时网格嵌在别人的滚动体里，父级给的是无界高度，
-    //LayoutBuilder会把「无限高」原样传下去，MasonryGridView据此算出的
-    //内容高度严重偏小 ——外层列表的总滚动范围跟着变小，表现就是
-    //「桌面上只能看到前几个、拉不下去，窗口缩小反而能滚」。
-    Widget buildGrid(double width) {
-      final int columns = gridColumnsFor(width);
-      return MasonryGridView.count(
-        controller: controller,
-        shrinkWrap: shrinkWrap,
-        physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        crossAxisCount: columns,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        itemCount: itemCount,
-        itemBuilder: (context, i) {
-          if (i >= logs.length) {
-            return const Padding(
-              padding: EdgeInsets.all(AppSpacing.xl),
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            );
-          }
-          final log = logs[i];
-          final firstImage = (log['first_image'] ?? '').toString();
-          final aspect = _logAspect(log);
-          // 兜底：接口只返回有图的记录，真出现空 URL 时也别渲染成裂图 —— 用占位卡片，
-          // 点进去仍能在详情页看到状态。
-          final bool failed = firstImage.isEmpty;
-          return InkWell(
-            onTap: () => onTap(log),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-              child: AspectRatio(
-                aspectRatio: aspect,
-                child: failed
-                    ? _buildFailedCard(scheme, log)
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          ColoredBox(color: scheme.surfaceContainerHighest),
-                          Image(
-                            // 生图产出图动辄 1024~2048px，原尺寸解码一张就是
-                            // 4~16MB 纹理；这里按卡片宽度限宽，够看又不炸内存。
-                            image: ResizeImage(
-                              AuthNetworkImage(firstImage),
-                              width:
-                                  (320 * MediaQuery.devicePixelRatioOf(context))
-                                      .clamp(320, 1080)
-                                      .round(),
-                            ),
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            errorBuilder: (_, _, _) => ColoredBox(
-                              color: scheme.surfaceContainerHighest,
-                            ),
-                            frameBuilder: (context, child, frame, sync) {
-                              if (frame == null) {
-                                return Stack(
-                                  fit: StackFit.expand,
-                                  children: <Widget>[
-                                    child,
-                                    const Center(
-                                      child: SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              return child;
-                            },
-                          ),
-                        ],
-                      ),
+    return MasonryGridView.count(
+      controller: controller,
+      shrinkWrap: shrinkWrap,
+      padding: const EdgeInsets.all(8),
+      crossAxisCount: 2,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      itemCount: itemCount,
+      itemBuilder: (context, i) {
+        if (i >= logs.length) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
           );
-        },
-      );
-    }
-
-    //自己滚动的网格：用 LayoutBuilder拿可用宽度（此时高度有界，安全）。
-    if (!shrinkWrap) {
-      return LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) =>
-            buildGrid(constraints.maxWidth),
-      );
-    }
-
-    //嵌在别人滚动体里的网格：**不能**走 LayoutBuilder（父级高度无界，
-    //会把无限高传下去导致内容高度算小）。宽度取父级内容列的宽度。
-    return buildGrid(MediaQuery.sizeOf(context).width);
+        }
+        final log = logs[i];
+        final firstImage = (log['first_image'] ?? '').toString();
+        final aspect = _logAspect(log);
+        // 失败记录没有产出图（接口带 include_failed=1 时才回来）：给占位卡片，
+        // 点进去能在详情页看到失败原因。
+        final bool failed = firstImage.isEmpty;
+        return InkWell(
+          onTap: () => onTap(log),
+          borderRadius: BorderRadius.circular(10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: AspectRatio(
+              aspectRatio: aspect,
+              child: failed
+                  ? _buildFailedCard(scheme, log)
+                  : Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  ColoredBox(color: scheme.surfaceContainerHighest),
+                  Image(
+                    image: AuthNetworkImage(firstImage),
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    errorBuilder: (_, _, _) =>
+                        ColoredBox(color: scheme.surfaceContainerHighest),
+                    frameBuilder: (context, child, frame, sync) {
+                      if (frame == null) {
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            child,
+                            const Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return child;
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// 失败记录的瀑布流卡片：没有产出图，用占位 + 「生成失败」，点进去看原因。
@@ -491,19 +474,11 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          Icon(
-            Icons.broken_image_outlined,
-            size: 26,
-            color: scheme.onSurfaceVariant,
-          ),
+          Icon(Icons.broken_image_outlined,
+              size: 26, color: scheme.onSurfaceVariant),
           const SizedBox(height: 6),
-          Text(
-            '生成失败',
-            style: TextStyle(
-              fontSize: AppFontSize.caption,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
+          Text('生成失败',
+              style: TextStyle(fontSize: AppFontSize.caption, color: scheme.onSurfaceVariant)),
           if (model.isNotEmpty) ...<Widget>[
             const SizedBox(height: 2),
             Text(
@@ -512,7 +487,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: AppFontSize.tiny,
-                color: scheme.onSurfaceVariant.withValues(alpha: AppAlpha.muted),
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
               ),
             ),
           ],
@@ -533,7 +508,8 @@ class _ImageGenBodyState extends State<ImageGenBody> {
             const Text('登录后即可使用生图'),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: widget.onRequireLogin ?? () => _snack('请先在侧边栏「我」页登录'),
+              onPressed: widget.onRequireLogin ??
+                  () => _snack('请先在侧边栏「我」页登录'),
               child: const Text('去登录'),
             ),
           ],
@@ -541,10 +517,19 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       );
     }
     if (_loading) {
-      return const LoadingState();
+      return const Center(child: CircularProgressIndicator());
     }
     if (_error != null && _models.isEmpty) {
-      return ErrorState(message: _error!, onRetry: _load);
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(_error!),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: _load, child: const Text('重试')),
+          ],
+        ),
+      );
     }
     return RefreshIndicator(
       onRefresh: _load,
@@ -569,15 +554,13 @@ class _ImageGenBodyState extends State<ImageGenBody> {
       children: <Widget>[
         Icon(Icons.stars_outlined, color: scheme.primary),
         const SizedBox(width: 6),
-        Text(
-          '当前点数：${formatPoints(_balance)}',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        Text('当前点数：${formatPoints(_balance)}',
+            style: Theme.of(context).textTheme.titleMedium),
         const Spacer(),
         TextButton.icon(
-          onPressed: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => const PointsPage())),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const PointsPage()),
+          ),
           icon: const Icon(Icons.redeem_outlined, size: 18),
           label: const Text('获取点数'),
         ),
@@ -590,16 +573,15 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              '生图工作台',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
-            ),
+            Text('生图工作台',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w500)),
             const SizedBox(height: 12),
             TextField(
               controller: _promptController,
@@ -636,11 +618,9 @@ class _ImageGenBodyState extends State<ImageGenBody> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.auto_awesome),
-                label: Text(
-                  _activeTaskIds.isNotEmpty
-                      ? '生成中…'
-                      : (_submitting ? '提交中…' : '生成'),
-                ),
+                label: Text(_activeTaskIds.isNotEmpty
+                    ? '生成中…'
+                    : (_submitting ? '提交中…' : '生成')),
               ),
             ),
             if (_activeTaskIds.isNotEmpty)
@@ -669,10 +649,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
         final pts = parsePoints(m['points_per_image']);
         return DropdownMenuItem<int>(
           value: id,
-          child: Text(
-            '$name（${formatPoints(pts)} 点/张）',
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: Text('$name（${formatPoints(pts)} 点/张）', overflow: TextOverflow.ellipsis),
         );
       }).toList(),
       onChanged: (v) => setState(() => _modelId = v),
@@ -699,25 +676,15 @@ class _ImageGenBodyState extends State<ImageGenBody> {
 
   Widget _buildAspectSelector(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    const aspects = <String>[
-      'auto',
-      '1:1',
-      '3:2',
-      '2:3',
-      '4:3',
-      '3:4',
-      '16:9',
-      '9:16',
-    ];
+    const aspects = <String>['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          '宽高比',
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-        ),
+        Text('宽高比',
+            style: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
@@ -739,12 +706,11 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          '参考图（最多 $_maxRefs 张）',
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-        ),
+        Text('参考图（最多 $_maxRefs 张）',
+            style: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 6),
         if (_refs.isNotEmpty)
           Wrap(
@@ -770,7 +736,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     return Stack(
       children: <Widget>[
         ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.xs),
+          borderRadius: BorderRadius.circular(8),
           child: Image.file(
             File(file.path),
             width: 64,
@@ -788,7 +754,7 @@ class _ImageGenBodyState extends State<ImageGenBody> {
                 color: scheme.error,
                 shape: BoxShape.circle,
               ),
-              padding: const EdgeInsets.all(AppSpacing.xxs),
+              padding: const EdgeInsets.all(2),
               child: const Icon(Icons.close, size: 12, color: Colors.white),
             ),
           ),
@@ -796,13 +762,8 @@ class _ImageGenBodyState extends State<ImageGenBody> {
         Positioned(
           left: 2,
           bottom: 0,
-          child: Text(
-            '图片${index + 1}',
-            style: TextStyle(
-              fontSize: AppFontSize.tiny,
-              color: scheme.onSurface,
-            ),
-          ),
+          child: Text('图片${index + 1}',
+              style: TextStyle(fontSize: AppFontSize.tiny, color: scheme.onSurface)),
         ),
       ],
     );
@@ -812,12 +773,11 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: <Widget>[
-        Text(
-          '我的生成记录',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
-        ),
+        Text('我的生成记录',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w500)),
         Row(
           children: <Widget>[
             // 失败记录单独成页：失败后只能看到一句错误提示时，用户无从下手重试。
@@ -850,46 +810,40 @@ class _ImageGenBodyState extends State<ImageGenBody> {
     BuildContext context, {
     required WidgetBuilder builder,
   }) async {
-    final String? prompt = await Navigator.of(
-      context,
-    ).push<String>(MaterialPageRoute<String>(builder: builder));
+    final String? prompt = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: builder),
+    );
     if (!mounted || prompt == null || prompt.isEmpty) return;
     setState(() {
       _promptController.text = prompt;
-      _promptController.selection = TextSelection.collapsed(
-        offset: _promptController.text.length,
-      );
+      _promptController.selection =
+          TextSelection.collapsed(offset: _promptController.text.length);
     });
     _snack('已填入原提示词，可直接再次生成');
   }
 
   List<Widget> _buildHistory(BuildContext context) {
-    if (_logsPaged.isLoading && _logsPaged.items.isEmpty) {
+    if (_logsLoading && _logs.isEmpty) {
       return const <Widget>[
         Padding(
-          padding: EdgeInsets.all(AppSpacing.xl),
+          padding: EdgeInsets.all(24),
           child: Center(child: CircularProgressIndicator()),
         ),
       ];
     }
-    if (_logsPaged.items.isEmpty) {
+    if (_logs.isEmpty) {
       return const <Widget>[
         Padding(
-          padding: EdgeInsets.all(AppSpacing.xl),
+          padding: EdgeInsets.all(24),
           child: Center(child: Text('还没有生成记录，填写提示词开始创作吧。')),
         ),
       ];
     }
     return <Widget>[
-      _buildMasonry(
-        context,
-        _logsPaged.items,
-        onTap: _openLog,
-        shrinkWrap: true,
-      ),
-      if (_logsPaged.isLoadingMore)
+      _buildMasonry(context, _logs, onTap: _openLog, shrinkWrap: true),
+      if (_logsLoadingMore)
         const Padding(
-          padding: EdgeInsets.all(AppSpacing.md),
+          padding: EdgeInsets.all(12),
           child: Center(
             child: SizedBox(
               width: 20,
@@ -899,10 +853,10 @@ class _ImageGenBodyState extends State<ImageGenBody> {
           ),
         ),
       // 分页：还有更多时点击「加载更多」。
-      if (_logsPaged.hasMore)
+      if (!_logsNoMore)
         Center(
           child: TextButton(
-            onPressed: _logsPaged.isLoadingMore ? null : _logsPaged.loadMore,
+            onPressed: _logsLoadingMore ? null : _loadLogs,
             child: const Text('加载更多'),
           ),
         ),
@@ -921,43 +875,61 @@ class ImageGenHistoryPage extends StatefulWidget {
 
 class _ImageGenHistoryPageState extends State<ImageGenHistoryPage> {
   final ScrollController _controller = ScrollController();
-
-  /// 这一页本身就是「一条分页的历史列表」，同样交给共享 [PagedController]。
-  late final PagedController<Map<String, dynamic>> _paged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          // 同上：只翻有图的记录，失败记录去「失败记录」页看。
-          final result = await ApiClient.instance.getImageGenLogs(page: page);
-          return PagedResult<Map<String, dynamic>>(
-            items: result.items,
-            hasMore: result.hasNext,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        // 旧实现失败时静默（页面没有错误位），文案只为补全控制器语义。
-        firstLoadError: '生成记录加载失败，请稍后重试',
-      );
+  final List<Map<String, dynamic>> _logs = <Map<String, dynamic>>[];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _page = 0;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_onScroll);
-    _paged.refresh();
+    _load(reset: true);
   }
 
   @override
   void dispose() {
     _controller.dispose();
-    _paged.dispose();
     super.dispose();
   }
 
   void _onScroll() {
     if (_controller.position.pixels >=
         _controller.position.maxScrollExtent - 400) {
-      _paged.loadMore();
+      _load();
+    }
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    if (_loadingMore || (!reset && _noMore)) return;
+    setState(() {
+      if (reset) {
+        _loading = true;
+        _noMore = false;
+        _page = 0;
+      }
+      _loadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _page + 1;
+      final result = await ApiClient.instance
+          .getImageGenLogs(page: page, includeFailed: true);
+      if (!mounted) return;
+      setState(() {
+        if (reset) _logs.clear();
+        _logs.addAll(result.items);
+        _page = page;
+        _noMore = result.items.isEmpty || !result.hasNext;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+      });
     }
   }
 
@@ -965,7 +937,9 @@ class _ImageGenHistoryPageState extends State<ImageGenHistoryPage> {
   /// （历史全量页是盖在工作台之上的，所以先 pop 自己，提示词就能回填到输入框）。
   Future<void> _openLog(Map<String, dynamic> log) async {
     final String? prompt = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => ImageGenDetailPage(log: log)),
+      MaterialPageRoute<String>(
+        builder: (_) => ImageGenDetailPage(log: log),
+      ),
     );
     if (!mounted || prompt == null || prompt.isEmpty) return;
     Navigator.of(context).pop(prompt);
@@ -974,29 +948,35 @@ class _ImageGenHistoryPageState extends State<ImageGenHistoryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('我的生图记录')),
+      appBar: AppBar(title: const Text('我的生图记录'), centerTitle: true),
       body: _buildBody(context),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_paged.isLoading && _paged.items.isEmpty) {
-      return const LoadingState();
+    if (_loading && _logs.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
     }
-    if (_paged.items.isEmpty) {
-      return const EmptyState(
-        icon: Icons.photo_library_outlined,
-        title: '还没有生成记录，去工作台创作第一张吧。',
+    if (_logs.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.photo_library_outlined, size: 48),
+            const SizedBox(height: 12),
+            const Text('还没有生成记录，去工作台创作第一张吧。'),
+          ],
+        ),
       );
     }
     return RefreshIndicator(
-      onRefresh: _paged.refresh,
+      onRefresh: () => _load(reset: true),
       child: _ImageGenBodyState._buildMasonry(
         context,
-        _paged.items,
+        _logs,
         onTap: _openLog,
         controller: _controller,
-        addLoadingMore: _paged.isLoadingMore,
+        addLoadingMore: _loadingMore,
       ),
     );
   }

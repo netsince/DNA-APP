@@ -1,25 +1,19 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/app_settings.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/root_shell.dart';
 import 'package:dna/island_app/server_config.dart';
 import 'package:dna/island_app/server_setup_page.dart';
-import 'package:dna/services/shared_prefs.dart';
+import 'package:dna/island_app/shared_prefs.dart';
 import 'package:dna/island_app/shutdown_page.dart';
 import 'package:dna/island_app/site_config.dart';
-import 'package:dna/theme/app_dimensions.dart';
-import 'package:dna/theme/app_localizations.dart';
-import 'package:dna/theme/tokens.dart';
+import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
+import 'package:dna/widgets/fade_page_transition.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 图片缓存上限与主应用保持一致（社区图片同样是大图：封面/立绘/表情）。
-  // 默认 1000 条 / 100MB 对滚动场景偏大，收窄条目数即可，字节上限不动。
-  PaintingBinding.instance.imageCache
-    ..maximumSize = 240
-    ..maximumSizeBytes = 96 << 20;
   // 启动前预热 SharedPreferences 缓存：本地存储的异步加载不阻塞 UI，且
   // 后续所有 getInstance() 都能直接复用缓存，避免启动时额外的 IO 等待。
   await SharedPrefs.init();
@@ -58,9 +52,8 @@ class _MyAppState extends State<MyApp> {
   Future<void> _init() async {
     await Future.wait([_settings.load(), ServerConfig.getBaseUrl()]);
     if (!ServerConfig.hasBaseUrl) {
-      final err = await ApiClient.instance.validateServer(
-        ServerConfig.defaultBaseUrl,
-      );
+      final err =
+          await ApiClient.instance.validateServer(ServerConfig.defaultBaseUrl);
       if (err == null) {
         await ServerConfig.setBaseUrl(ServerConfig.defaultBaseUrl);
       } else {
@@ -106,45 +99,35 @@ class _MyAppState extends State<MyApp> {
     // 预测性返回（Predictive Back）：Android 13+ 的返回手势预览动画。
     const pageTransitionsTheme = PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.android: AppFadePageTransitionsBuilder(),
       },
-    );
-    // 先算出配色，卡片描边要用它的 outlineVariant（与主程序同一套取色逻辑）。
-    final ColorScheme scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
     );
     return ThemeData(
       useMaterial3: true,
-      colorScheme: scheme,
-      // 字号体系与主程序共用同一份重映射：Material 默认的 titleLarge 是 22、
-      // headlineSmall 是 24，不重映射的话同一行代码在两边字号完全不同。
-      textTheme: AppTextStyles.buildTextTheme(
-        ThemeData(colorScheme: scheme).textTheme,
-      ),
+      colorSchemeSeed: seed,
+      brightness: brightness,
       pageTransitionsTheme: pageTransitionsTheme,
-      // 顶栏：无阴影。标题对齐不再显式居中 ——统一跟主程序左对齐。
-      appBarTheme: const AppBarTheme(elevation: 0, scrolledUnderElevation: 0.5),
-      // 卡片：扁平 + 细描边，与主程序 `main.dart` 的 cardTheme 同一套规范。
-      // 主程序的层级靠描边区分而不是阴影（见 AppBorder.cardShape）；
-      // 社区独立运行时若不跟上，同一张卡片在「App 内」和「独立运行」会长得不一样。
+      // 二级页顶栏默认居中标题、无阴影（上滑时再浮现）。
+      appBarTheme: const AppBarTheme(
+        centerTitle: true,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+      ),
+      // 卡片默认统一圆角。
       cardTheme: CardThemeData(
-        elevation: AppElevation.flat,
-        margin: const EdgeInsets.only(bottom: AppSpacing.lg),
-        shape: AppBorder.cardShape(scheme),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(kRadiusMd),
+        ),
+        elevation: 0,
         clipBehavior: Clip.antiAlias,
       ),
-      // 分割线：缩进与列表项图标对齐（主程序同款 AppBorder.dividerIndent）。
-      dividerTheme: const DividerThemeData(indent: AppBorder.dividerIndent),
       // 输入框默认描边样式（圆角 + 描边），页面无需再写 border: OutlineInputBorder()。
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(kRadiusSm),
         ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
-        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       ),
       // 统一的浮动 SnackBar。
       snackBarTheme: const SnackBarThemeData(
@@ -180,9 +163,6 @@ class _MyAppState extends State<MyApp> {
 
         return MaterialApp(
           title: site.siteName,
-          // 岛内自己带 MaterialApp：同样要声明，否则岛里的长按菜单又是英文。
-          localizationsDelegates: kLocalizationsDelegates,
-          supportedLocales: kSupportedLocales,
           themeMode: _settings.themeMode,
           theme: _buildTheme(seed, Brightness.light),
           darkTheme: _buildTheme(seed, Brightness.dark),

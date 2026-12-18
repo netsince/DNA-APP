@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-import 'widgets/announcement_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_html/flutter_html.dart';
+import 'package:flutter_html_table/flutter_html_table.dart';
 import 'package:dna/island_app/app_drawer.dart';
-import 'package:dna/utils/ui_feedback.dart';
+import 'package:dna/widgets/shader_glass.dart';
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/articles_page.dart';
@@ -22,7 +23,7 @@ import 'package:dna/island_app/proxy_config_page.dart';
 import 'package:dna/island_app/recommend_page.dart';
 import 'package:dna/island_app/search_page.dart';
 import 'package:dna/island_app/site_config.dart';
-import 'package:dna/pages/settings/sponsor_body.dart';
+import 'package:dna/island_app/sponsor_body.dart';
 import 'package:dna/island_app/teahouse_body.dart';
 import 'package:dna/island_app/world_import_sink.dart';
 import 'package:dna/island_app/world_publish_page.dart';
@@ -79,36 +80,9 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell>
-    with SingleTickerProviderStateMixin {
+class _RootShellState extends State<RootShell> {
   _TopTab _tab = _TopTab.recommend;
-
-  /// 顶栏三个平级视图（推荐 / 刷一刷 / 探索）的 tab 控制器。
-  ///
-  /// 之前这段是「Row + InkWell + 手画 2px 下划线」的手搭 tab（还有一层
-  /// FittedBox 把字整体缩小）：换成 M3 TabBar 后，指示器、选中态、
-  /// 「选项卡·已选中」读屏语义与键盘左右切换都由组件提供
-  /// （见 docs/MATERIAL_DESIGN_AUDIT.md 3.1 / 4.3）。
-  late final TabController _tabController;
   AppNavTarget _page = AppNavTarget.recommend;
-
-  /// 已挂载过的页（懒挂载：没进过就不构建）。
-  ///
-  /// 以前是「一进社区就把 10 个页面全建出来」，每个页面的 initState 又各自
-  /// 发请求、各自解码一屏图 —— 实测光这一步就吃掉几十 MB 并留下大量原生缓冲。
-  final Set<AppNavTarget> _mountedPages = <AppNavTarget>{AppNavTarget.recommend};
-
-  /// 最多同时常驻几页；超了就把最久没看的卸掉，回来时重新加载。
-  ///
-  /// 取 3 是因为「主页面 + 推荐组 + 上一个看过的页」已经覆盖实际使用，
-  /// 再多的常驻只会让内存随浏览历史无上限增长。
-  static const int _maxMountedPages = 3;
-
-  /// 页面的访问顺序（最近看过的在前）。
-  final List<AppNavTarget> _pageLru = <AppNavTarget>[AppNavTarget.recommend];
-
-  /// 推荐组内三个子页的挂载状态（组内同理懒挂载）。
-  final Set<_TopTab> _mountedTabs = <_TopTab>{_TopTab.recommend};
 
   /// 「推荐」Tab 刷新信号：在「推荐」内再次点击该 Tab 时自增，首页监听到后重拉。
   final ValueNotifier<int> _recommendRefresh = ValueNotifier<int>(0);
@@ -126,11 +100,6 @@ class _RootShellState extends State<RootShell>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: _TopTab.values.length,
-      vsync: this,
-      initialIndex: _tab.index,
-    );
     // 监听「去登录」请求：切换到「我」页登录表单。
     AuthSession.instance.loginRequest.addListener(_onLoginRequest);
   }
@@ -144,7 +113,6 @@ class _RootShellState extends State<RootShell>
     AuthSession.instance.loginRequest.removeListener(_onLoginRequest);
     _recommendRefresh.dispose();
     _imageGenActivate.dispose();
-    _tabController.dispose();
     super.dispose();
   }
 
@@ -168,7 +136,9 @@ class _RootShellState extends State<RootShell>
     _scaffoldKey.currentState?.closeDrawer();
     final cfg = SiteConfig.instance;
     if (!cfg.announcementEnabled || cfg.announcementContent.isEmpty) {
-      showSnack(context, '暂无公告');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('暂无公告')),
+      );
       return;
     }
     showModalBottomSheet<void>(
@@ -182,25 +152,25 @@ class _RootShellState extends State<RootShell>
   /// 打开官方文章（文章列表）。
   void _openArticles() {
     _scaffoldKey.currentState?.closeDrawer();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ArticlesPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ArticlesPage()),
+    );
   }
 
   /// 打开站长推荐。
   void _openRecommend() {
     _scaffoldKey.currentState?.closeDrawer();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const RecommendPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const RecommendPage()),
+    );
   }
 
   /// 打开代理中转（BYOK 代理配置）。
   void _openProxy() {
     _scaffoldKey.currentState?.closeDrawer();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ProxyConfigPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProxyConfigPage()),
+    );
   }
 
   /// 选中顶栏 tab：回到「推荐」页。
@@ -211,28 +181,26 @@ class _RootShellState extends State<RootShell>
     final reRefresh = _tab == t && t == _TopTab.recommend;
     setState(() {
       _tab = t;
-      _mountedTabs.add(t);
       _page = AppNavTarget.recommend;
       _plusOpen = false;
     });
-    if (_tabController.index != t.index) _tabController.index = t.index;
     if (reRefresh) _recommendRefresh.value++;
   }
 
   /// 打开通知页（侧栏「我的」组，带未读角标）。
   void _openNotifications() {
     _scaffoldKey.currentState?.closeDrawer();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => NotificationsPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => NotificationsPage()),
+    );
   }
 
   /// 打开「我的发布」。
   void _openMyCards() {
     _scaffoldKey.currentState?.closeDrawer();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const MyCardsPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const MyCardsPage()),
+    );
   }
 
   /// 打开「我的收藏」。
@@ -261,27 +229,11 @@ class _RootShellState extends State<RootShell>
   }
 
   /// 通过侧边栏/底栏选中导航目标。
-  /// 标记某页需要挂载，并按 LRU 卸掉多余的页。
-  void _touchPage(AppNavTarget target) {
-    _mountedPages.add(target);
-    _pageLru.remove(target);
-    _pageLru.insert(0, target);
-    while (_pageLru.length > _maxMountedPages) {
-      final AppNavTarget eldest = _pageLru.removeLast();
-      if (eldest == target) {
-        _pageLru.insert(0, eldest);
-        break;
-      }
-      _mountedPages.remove(eldest);
-    }
-  }
-
   void _onSelectNav(AppNavTarget target) {
     _scaffoldKey.currentState?.closeDrawer();
     final firstShow = _page != target;
     setState(() {
       _page = target;
-      _touchPage(target);
       // 底栏是从 ＋ 浮层「挖空」的那块里露出来的（见 PlusHubOverlay），
       // 点它不经过蒙层、不会触发 onClose，所以必须在这里顺手收掉 ——
       // 否则会切到茶馆、浮层却还盖在上面。
@@ -306,54 +258,35 @@ class _RootShellState extends State<RootShell>
     );
   }
 
-  /// 主页面栈：索引 = 导航目标；推荐页内部按顶栏 tab 切换。
-  ///
-  /// **懒挂载**：没访问过的页只放一个空占位，不进 initState、不发请求、
-  /// 不解码图片。已挂载的页按 LRU 限制在 [_maxMountedPages] 个以内。
+  /// 主页面常驻栈：索引 = 导航目标；推荐页内部按顶栏 tab 切换。
   Widget _buildContentStack() {
-    Widget page(AppNavTarget target, Widget Function() build) {
-      if (!_mountedPages.contains(target)) return const SizedBox.shrink();
-      return build();
-    }
-
     return IndexedStack(
       index: _page == AppNavTarget.recommend ? 0 : _page.index,
       children: <Widget>[
-        // 推荐组：组内三个子页同样懒挂载（刷一刷/探索没点过就不建）。
+        // 推荐页：内部用 IndexedStack 保活 推荐/刷一刷/探索 三个子页。
         IndexedStack(
           index: _tab.index,
           children: <Widget>[
-            _mountedTabs.contains(_TopTab.recommend)
-                ? HomeBody(
-                    onOpenCard: _openCardDetail,
-                    refreshCounter: _recommendRefresh,
-                  )
-                : const SizedBox.shrink(),
-            _mountedTabs.contains(_TopTab.swipe)
-                ? SwipeBody(onOpenCard: _openCardDetail)
-                : const SizedBox.shrink(),
-            _mountedTabs.contains(_TopTab.explore)
-                ? ExploreBody(
-                    onOpenCard: _openCardDetail,
-                    cardsLoader: ApiClient.instance.getExploreCards,
-                    metaLoader: ApiClient.instance.getExploreMeta,
-                  )
-                : const SizedBox.shrink(),
+            HomeBody(
+              onOpenCard: _openCardDetail,
+              refreshCounter: _recommendRefresh,
+            ),
+            SwipeBody(onOpenCard: _openCardDetail),
+            ExploreBody(
+              onOpenCard: _openCardDetail,
+              cardsLoader: ApiClient.instance.getExploreCards,
+              metaLoader: ApiClient.instance.getExploreMeta,
+            ),
           ],
         ),
-        page(AppNavTarget.worlds,
-            () => WorldsBody(importSink: widget.worldImportSink)),
-        page(AppNavTarget.teahouse, () => const TeahouseBody()),
-        page(AppNavTarget.upload,
-            () => CardPublishStartBody(source: widget.cardPublishSource)),
-        page(
-            AppNavTarget.imagegen,
-            () => ImageGenBody(
-                  onRequireLogin: () => _onSelectNav(AppNavTarget.me),
-                  loadSignal: _imageGenActivate,
-                )),
-        page(AppNavTarget.me,
-            () => MePage(importSink: widget.worldImportSink)),
+        WorldsBody(importSink: widget.worldImportSink),
+        const TeahouseBody(),
+        CardPublishStartBody(source: widget.cardPublishSource),
+        ImageGenBody(
+          onRequireLogin: () => _onSelectNav(AppNavTarget.me),
+          loadSignal: _imageGenActivate,
+        ),
+        MePage(importSink: widget.worldImportSink),
       ],
     );
   }
@@ -409,37 +342,32 @@ class _RootShellState extends State<RootShell>
         // 社区内部已经退无可退 → 交回主应用。
         widget.onExitToMainApp?.call();
       },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 按**可用宽度**决定外壳形态，不按设备方向（审计 3.4）：
-          // 640×360 的手机横屏仍应是 compact；1024 的竖屏平板才该是宽窗口。
-          // 840 是 M3 expanded 的下界；以下是 compact/medium，都保留底栏
-          // （社区自己的底栏只有 5 格，中等宽度也放得下，不必再引入一套 rail）。
-          final bool wide =
-              constraints.maxWidth >= AppBreakpoints.mediumMax;
-          final Widget? bottomBar = wide ? null : _bottomBar();
-          final PreferredSizeWidget topBar = _topBar(wide);
+      child: OrientationBuilder(
+        builder: (context, orientation) {
+          final landscape = orientation == Orientation.landscape;
+          final Widget? bottomBar = landscape ? null : _bottomBar();
+          final PreferredSizeWidget topBar = _topBar(landscape);
 
-          final Widget content = wide
+          final Widget content = landscape
               ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    SizedBox(
-                      width: 260,
-                      child: SafeArea(bottom: false, child: drawerContent),
-                    ),
-                    const VerticalDivider(width: 1, thickness: 1),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          topBar,
-                          Expanded(child: _body()),
-                        ],
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SizedBox(
+                        width: 260,
+                        child: SafeArea(bottom: false, child: drawerContent),
                       ),
-                    ),
-                  ],
-                )
+                      const VerticalDivider(width: 1, thickness: 1),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            topBar,
+                            Expanded(child: _body()),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
               : _body();
 
           // ＋ 枢纽浮在**整个 Scaffold 之上**，连底栏一起糊；底部原来 ＋ 的位置
@@ -452,10 +380,8 @@ class _RootShellState extends State<RootShell>
             children: <Widget>[
               Scaffold(
                 key: _scaffoldKey,
-                // 宽窗口的顶栏与侧栏都在外面那层 Row 里（见上面的 content 分支），
-                // Scaffold 这里不能再挂一份，否则两条侧栏/两个顶栏并排。
-                appBar: wide ? null : topBar,
-                drawer: wide ? null : Drawer(child: drawerContent),
+                appBar: landscape ? null : topBar,
+                drawer: landscape ? null : Drawer(child: drawerContent),
                 bottomNavigationBar: bottomBar,
                 body: content,
               ),
@@ -476,12 +402,12 @@ class _RootShellState extends State<RootShell>
   /// 顶栏布局：**左边是「退」**（侧边栏、返回主应用），**右边是「找」**（通知、搜索）。
   ///
   /// 两个动作簇分开：左半区管「往回走」，右半区管「往外看」，比混在一排好扫。
-  AppBar _topBar(bool wide) {
+  AppBar _topBar(bool landscape) {
     final bool canExit = widget.onExitToMainApp != null;
     return AppBar(
-      // 宽窗口左侧有常驻侧栏，顶栏不再需要「退」动作簇。
-      leadingWidth: wide ? null : (canExit ? 96 : null),
-      leading: wide
+      // 两个图标占两格，默认 56 宽放不下。
+      leadingWidth: landscape ? null : (canExit ? 96 : null),
+      leading: landscape
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -496,7 +422,11 @@ class _RootShellState extends State<RootShell>
               ],
             ),
       title: _title(),
-      actions: <Widget>[_notificationButton(), _searchButton()],
+      centerTitle: true,
+      actions: <Widget>[
+        _notificationButton(),
+        _searchButton(),
+      ],
     );
   }
 
@@ -506,14 +436,14 @@ class _RootShellState extends State<RootShell>
   }
 
   String _pageTitle(AppNavTarget p) => switch (p) {
-    AppNavTarget.recommend => '推荐',
-    AppNavTarget.worlds => '世界',
-    AppNavTarget.teahouse => '茶馆',
-    AppNavTarget.upload => '发布',
-    AppNavTarget.imagegen => '生图',
-    AppNavTarget.me => '我',
-    AppNavTarget.settings => '设置',
-  };
+        AppNavTarget.recommend => '推荐',
+        AppNavTarget.worlds => '世界',
+        AppNavTarget.teahouse => '茶馆',
+        AppNavTarget.upload => '发布',
+        AppNavTarget.imagegen => '生图',
+        AppNavTarget.me => '我',
+        AppNavTarget.settings => '设置',
+      };
 
   /// 底栏内容高度（不含系统底部安全区）。
   ///
@@ -532,14 +462,16 @@ class _RootShellState extends State<RootShell>
   /// ＋ 正好落在正中，与网页版一致。
   Widget _bottomBar() {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
+    return ShaderGlass(
       key: kCommunityBottomBarKey,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(
-          top: BorderSide(color: scheme.outlineVariant, width: 0.5),
-        ),
-      ),
+      borderRadius: BorderRadius.zero,
+      tint: scheme.primary,
+      tintAlpha: 0.05,
+      bevel: 12,
+      amount: 8,
+      dispersion: 0.5,
+      specular: 0.9,
+      fill: scheme.surface.withValues(alpha: 0.88),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -579,8 +511,7 @@ class _RootShellState extends State<RootShell>
   /// 瞬时的 —— 看着像按钮在打嗝。转成 × 的图标已经足够说明状态。
   Widget _plusItem() {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool active =
-        _plusOpen ||
+    final bool active = _plusOpen ||
         _page == AppNavTarget.upload ||
         _page == AppNavTarget.imagegen;
     final Color color = active ? scheme.primary : scheme.onSurfaceVariant;
@@ -656,7 +587,7 @@ class _RootShellState extends State<RootShell>
     final bool meWithAvatar =
         target == AppNavTarget.me && AuthSession.instance.isLoggedIn;
     return AnimatedContainer(
-      duration: AppMotion.fast,
+      duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -682,21 +613,21 @@ class _RootShellState extends State<RootShell>
   }
 
   (IconData, String) _navMeta(AppNavTarget t) => switch (t) {
-    AppNavTarget.recommend => (Icons.home_outlined, '推荐'),
-    AppNavTarget.worlds => (Icons.public_outlined, '世界'),
-    AppNavTarget.teahouse => (Icons.local_cafe_outlined, '茶馆'),
-    AppNavTarget.upload => (Icons.upload_outlined, '上传'),
-    AppNavTarget.imagegen => (Icons.auto_awesome_outlined, '生图'),
-    AppNavTarget.me => (Icons.person_outline, '我'),
-    AppNavTarget.settings => (Icons.settings_outlined, '设置'),
-  };
+        AppNavTarget.recommend => (Icons.home_outlined, '推荐'),
+        AppNavTarget.worlds => (Icons.public_outlined, '世界'),
+        AppNavTarget.teahouse => (Icons.local_cafe_outlined, '茶馆'),
+        AppNavTarget.upload => (Icons.upload_outlined, '上传'),
+        AppNavTarget.imagegen => (Icons.auto_awesome_outlined, '生图'),
+        AppNavTarget.me => (Icons.person_outline, '我'),
+        AppNavTarget.settings => (Icons.settings_outlined, '设置'),
+      };
 
   Widget _hamburger() => Builder(
-    builder: (context) => IconButton(
-      icon: const Icon(Icons.menu),
-      onPressed: () => Scaffold.of(context).openDrawer(),
-    ),
-  );
+        builder: (context) => IconButton(
+          icon: const Icon(Icons.menu),
+          onPressed: () => Scaffold.of(context).openDrawer(),
+        ),
+      );
 
   /// 居中顶栏 tab：推荐 / 刷一刷 / 探索。
   ///
@@ -704,52 +635,69 @@ class _RootShellState extends State<RootShell>
   /// 中间的可用宽度只剩 168px，而三个 tab 要 171px —— 差一点点就溢出。
   /// 这里让它按需整体缩小（最多缩几个百分点，肉眼无感），而不是硬溢出。
   Widget _topTabs() {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-    // 不再用 FittedBox 把字整体缩小：三个 tab 装不下时 TabBar 自己横向滚动，
-    // 用户调大系统字号也不会被压回去（审计 4.3）。
-    return SizedBox(
-      height: 48,
-      child: TabBar(
-        controller: _tabController,
-        isScrollable: true,
-        tabAlignment: TabAlignment.center,
-        dividerColor: Colors.transparent,
-        indicatorSize: TabBarIndicatorSize.label,
-        indicatorWeight: 2,
-        labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        labelColor: scheme.primary,
-        unselectedLabelColor: scheme.onSurfaceVariant,
-        labelStyle: theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w500,
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: _TopTab.values.map((t) {
+            final label = switch (t) {
+              _TopTab.recommend => '推荐',
+              _TopTab.swipe => '刷一刷',
+              _TopTab.explore => '探索',
+            };
+            return _topTabButton(label, t);
+          }).toList(),
         ),
-        unselectedLabelStyle: theme.textTheme.titleSmall,
-        onTap: (int index) => _selectTab(_TopTab.values[index]),
-        tabs: <Widget>[
-          for (final _TopTab t in _TopTab.values)
-            Tab(
-              height: 44,
-              text: switch (t) {
-                _TopTab.recommend => '推荐',
-                _TopTab.swipe => '刷一刷',
-                _TopTab.explore => '探索',
-              },
+      ),
+    );
+  }
+
+  Widget _topTabButton(String label, _TopTab t) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _tab == t;
+    return InkWell(
+      onTap: () => _selectTab(t),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              label,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: selected
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                  ),
             ),
-        ],
+            const SizedBox(height: 3),
+            Container(
+              height: 2,
+              width: 20,
+              decoration: BoxDecoration(
+                color: selected ? scheme.primary : Colors.transparent,
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   /// 右侧搜索入口：打开全站搜索页。
   Widget _searchButton() => IconButton(
-    icon: const Icon(Icons.search),
-    tooltip: '搜索',
-    onPressed: () {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
-    },
-  );
+        icon: const Icon(Icons.search),
+        tooltip: '搜索',
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const SearchPage()),
+          );
+        },
+      );
 
   /// 右侧通知入口：带未读数角标。未登录时不显示。
   Widget _notificationButton() {
@@ -804,9 +752,9 @@ class _NotificationButtonState extends State<_NotificationButton> {
         child: const Icon(Icons.notifications_outlined),
       ),
       onPressed: () async {
-        await Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => NotificationsPage()));
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => NotificationsPage()),
+        );
         // 从通知页回来，未读数可能已经清掉，刷新一次。
         if (mounted) _load();
       },
@@ -814,3 +762,52 @@ class _NotificationButtonState extends State<_NotificationButton> {
   }
 }
 
+/// 站点公告弹层（可复用）：侧边栏「公告」与首页首启公告共用。
+class AnnouncementSheet extends StatelessWidget {
+  const AnnouncementSheet({super.key, required this.content});
+
+  final String content;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.campaign_outlined, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '站点公告',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Html(
+                  data: content,
+                  extensions: <HtmlExtension>[TableHtmlExtension()],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

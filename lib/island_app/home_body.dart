@@ -1,19 +1,16 @@
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_html/flutter_html.dart';
+import 'package:flutter_html_table/flutter_html_table.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/card_detail_page.dart';
 import 'package:dna/island_app/community_preload.dart';
 import 'package:dna/island_app/site_config.dart';
-import 'package:dna/theme/app_dimensions.dart';
 import 'package:dna/island_app/utils/external_link.dart';
-import 'package:dna/island_app/widgets/skeleton_card.dart';
-import 'package:dna/island_app/widgets/announcement_sheet.dart';
 import 'package:dna/island_app/widgets/responsive_card_grid.dart';
-import 'package:dna/widgets/refreshable.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/shimmer.dart';
 import 'package:dna/island_app/widgets/state_views.dart';
-import 'package:dna/widgets/paged_controller.dart';
 import '../theme/tokens.dart';
 
 /// 首页内容（Hero + 随机推荐角色卡）。不含脚手架/侧边栏，由 [RootShell] 承载。
@@ -39,61 +36,12 @@ class _HomeBodyState extends State<HomeBody>
   // 进程内只在启动时强制弹一次公告。
   static bool _announcementShown = false;
 
-  /// 分页状态（首屏 / 加载更多 / 没有更多 / 错误）统一由 [PagedController] 管，
-  /// 页面只提供「怎么取一批卡」。
-  ///
-  /// 推荐接口是**随机**的、没有真正的页码：翻页靠 `exclude` 已经展示过的 id
-  /// 往前推，所以这里用 `page` 区分首屏（1 = 不带 exclude）与翻页。
-  late final PagedController<Map<String, dynamic>> _paged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          try {
-            if (page <= 1) {
-              // 启动时预取的那批只消费一次（之后含下拉刷新都走网络）。
-              final List<Map<String, dynamic>>? seed = _pendingSeed;
-              if (seed != null) {
-                _pendingSeed = null;
-                return PagedResult<Map<String, dynamic>>(
-                  items: seed,
-                  hasMore: seed.isNotEmpty,
-                );
-              }
-            }
-            final List<Map<String, dynamic>> cards = await ApiClient.instance
-                .getFeaturedCards(
-                  excludeIds: page <= 1
-                      ? const <String>[]
-                      : _paged.items
-                            .map(
-                              (Map<String, dynamic> c) =>
-                                  (c['id'] ?? '').toString(),
-                            )
-                            .toList(),
-                );
-            // 内容就绪：整体淡入浮现（骨架屏 → 真实卡片），代替生硬切换。
-            if (mounted) _contentIn.forward(from: 0);
-            // 随机推荐没有「下一页」：返回空批 = 换不出新卡了。
-            return PagedResult<Map<String, dynamic>>(
-              items: cards,
-              hasMore: cards.isNotEmpty,
-            );
-          } catch (_) {
-            // 首屏/刷新失败：错误态交给控制器，下拉刷新的 snackbar 见 [_refresh]。
-            if (page <= 1) _refreshFailed = true;
-            rethrow;
-          }
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '推荐内容加载失败，请稍后重试',
-      );
-
-  /// 启动时预取的那批推荐（见 [CommunityPreload]），被第一页消费后置空。
-  List<Map<String, dynamic>>? _pendingSeed;
-
-  /// 上一次首屏/刷新请求是否失败（控制器不区分「刷新失败」，见 [_refresh]）。
-  bool _refreshFailed = false;
+  List<Map<String, dynamic>> _cards = const [];
+  final Set<String> _seenIds = <String>{};
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  String? _error;
 
   /// 内容（网格/占位）淡入动画：加载完成后从透明平滑浮现，代替生硬切换。
   late final AnimationController _contentIn;
@@ -105,7 +53,7 @@ class _HomeBodyState extends State<HomeBody>
     // _contentIn 从未被访问），state 已 deactivated，查找 TickerMode 祖先会崩溃。
     _contentIn = AnimationController(
       vsync: this,
-      duration: AppMotion.transform,
+      duration: const Duration(milliseconds: 450),
       value: 1.0,
     );
     // 站点配置是后台异步加载的，可能在首页挂载后才到位；监听其变化，
@@ -115,8 +63,17 @@ class _HomeBodyState extends State<HomeBody>
     _maybeShowAnnouncement();
     // 主应用首屏时已经预取过一批推荐（见 CommunityPreload）：命中就直接
     // 铺上，用户点进社区立刻有内容，连骨架屏都不出现。
-    _pendingSeed = CommunityPreload.instance.freshFeaturedCards;
-    _paged.refresh();
+    final List<Map<String, dynamic>>? prefetched =
+        CommunityPreload.instance.freshFeaturedCards;
+    if (prefetched != null) {
+      _cards = prefetched;
+      _loading = false;
+      _seenIds.addAll(
+        prefetched.map((Map<String, dynamic> c) => (c['id'] ?? '').toString()),
+      );
+    } else {
+      _loadFeatured();
+    }
   }
 
   void _onSiteConfigChanged() => _maybeShowAnnouncement();
@@ -124,14 +81,13 @@ class _HomeBodyState extends State<HomeBody>
   /// 外壳在「推荐」Tab 内再次点击该 Tab 时自增计数，触发重新拉取。
   void _onRefreshRequested() {
     if (!mounted) return;
-    _paged.refresh();
+    _loadFeatured();
   }
 
   @override
   void dispose() {
     widget.refreshCounter?.removeListener(_onRefreshRequested);
     SiteConfig.instance.removeListener(_onSiteConfigChanged);
-    _paged.dispose();
     _contentIn.dispose();
     super.dispose();
   }
@@ -148,15 +104,61 @@ class _HomeBodyState extends State<HomeBody>
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (_) =>
-            AnnouncementSheet(
-              content: cfg.announcementContent,
-              onOpen: _open,
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              maxHeightFraction: 0.7,
-            ),
+        builder: (_) => _AnnouncementSheet(
+          content: cfg.announcementContent,
+          onOpen: _open,
+        ),
       );
     });
+  }
+
+  /// 拉取首页随机推荐角色卡（首批）。
+  Future<void> _loadFeatured() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final cards = await ApiClient.instance.getFeaturedCards();
+      if (!mounted) return;
+      setState(() {
+        _cards = cards;
+        _loading = false;
+        _seenIds
+          ..clear()
+          ..addAll(cards.map((c) => (c['id'] ?? '').toString()));
+      });
+      // 内容就绪，淡入浮现（骨架屏/占位平滑过渡到真实内容）。
+      _contentIn.forward(from: 0);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  /// 无限滚动：滚动接近底部时追加一批新随机卡（排除已展示的）。
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || _noMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final cards = await ApiClient.instance
+          .getFeaturedCards(excludeIds: _seenIds.toList());
+      if (!mounted) return;
+      setState(() {
+        _cards = <Map<String, dynamic>>[..._cards, ...cards];
+        for (final c in cards) {
+          _seenIds.add((c['id'] ?? '').toString());
+        }
+        _loadingMore = false;
+        if (cards.isEmpty) _noMore = true;
+      });
+    } catch (_) {
+      // 加载更多失败：静默，允许下次滚动再试。
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   Future<void> _open(String url) async {
@@ -170,28 +172,42 @@ class _HomeBodyState extends State<HomeBody>
       cb(id); // 交由外壳承载，横屏保留常驻侧边栏。
       return;
     }
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => CardDetailPage(cardId: id)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CardDetailPage(cardId: id),
+      ),
+    );
   }
 
   void _onScrollNotification(ScrollNotification notification) {
-    // 接近底部时触发追加加载（阈值统一用 [kLoadMoreThreshold]）。
+    // 接近底部时触发追加加载。
     if (notification.metrics.pixels >=
-        notification.metrics.maxScrollExtent - kLoadMoreThreshold) {
-      _paged.loadMore();
+        notification.metrics.maxScrollExtent - 400) {
+      _loadMore();
     }
   }
 
   /// 下拉刷新：静默重新拉取随机推荐（保留现有内容，避免骨架屏闪烁）。
-  ///
-  /// 刷新失败时控制器**不动**已有列表（也就不会进错误态），所以这里补一条
-  /// snackbar —— 下拉刷新的失败必须让用户看见。
   Future<void> _refresh() async {
-    _refreshFailed = false;
-    await _paged.refresh();
-    if (!mounted || !_refreshFailed) return;
-    showSnack(context, '刷新失败，请稍后再试');
+    try {
+      final cards = await ApiClient.instance.getFeaturedCards();
+      if (!mounted) return;
+      setState(() {
+        _cards = cards;
+        _error = null;
+        _loading = false;
+        _noMore = false;
+        _seenIds
+          ..clear()
+          ..addAll(cards.map((c) => (c['id'] ?? '').toString()));
+      });
+      _contentIn.forward(from: 0);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('刷新失败，请稍后再试')),
+      );
+    }
   }
 
   @override
@@ -219,9 +235,10 @@ class _HomeBodyState extends State<HomeBody>
       sliver: SliverToBoxAdapter(
         child: Text(
           '为你推荐',
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(fontWeight: FontWeight.w500),
         ),
       ),
     );
@@ -233,7 +250,7 @@ class _HomeBodyState extends State<HomeBody>
           // Hero 首次出现时的淡入 + 轻微上浮，柔和衔接。
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
-            duration: AppMotion.medium,
+            duration: const Duration(milliseconds: 500),
             curve: Curves.easeOutCubic,
             builder: (context, v, child) => Opacity(
               opacity: v,
@@ -253,25 +270,23 @@ class _HomeBodyState extends State<HomeBody>
       ),
     ];
 
-    if (_paged.isLoading) {
+    if (_loading) {
       // 加载微动画：闪烁骨架屏，贴合卡片布局，替代生硬转圈。
       slivers.add(titleSliver);
       slivers.add(_skeletonSliver(context));
-    } else if (_paged.error != null) {
+    } else if (_error != null) {
       slivers.add(titleSliver);
-      slivers.add(
-        SliverToBoxAdapter(child: ErrorState(onRetry: () => _paged.refresh())),
-      );
-    } else if (_paged.items.isEmpty) {
+      slivers.add(SliverToBoxAdapter(
+        child: ErrorState(onRetry: _loadFeatured),
+      ));
+    } else if (_cards.isEmpty) {
       slivers.add(titleSliver);
-      slivers.add(
-        const SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: Text('暂无推荐内容')),
-          ),
+      slivers.add(const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 32),
+          child: Center(child: Text('暂无推荐内容')),
         ),
-      );
+      ));
     } else {
       slivers.add(titleSliver);
       // 内容整体淡入（骨架屏 → 真实网格）。
@@ -283,22 +298,20 @@ class _HomeBodyState extends State<HomeBody>
             sliver: SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: ResponsiveCardGrid(
-                cards: _paged.items,
+                cards: _cards,
                 onCardTap: _openCard,
               ),
             ),
           ),
         ),
       );
-      if (_paged.isLoadingMore) {
-        slivers.add(
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
+      if (_loadingMore) {
+        slivers.add(const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
           ),
-        );
+        ));
       }
     }
 
@@ -306,25 +319,26 @@ class _HomeBodyState extends State<HomeBody>
     return slivers;
   }
 
-  /// 加载中的骨架屏：列数/格子尺寸都取自 [cardGridMetrics]，
-  /// 与真实网格**同构** —— 否则内容一到位卡片会重排、页面跳一下（审计 3.3）。
+  /// 加载中的骨架屏网格：与真实卡片同列宽、同间隙，带 shimmer 微光。
   Widget _skeletonSliver(BuildContext context) {
     return SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Shimmer(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final CardGridMetrics m = cardGridMetrics(constraints.maxWidth);
+              final width = constraints.maxWidth;
+              final columns = (width ~/ 200).clamp(2, 6);
+              const spacing = 12.0;
+              final itemWidth = (width - spacing * (columns - 1)) / columns;
               return Wrap(
-                spacing: kCardGridSpacing,
-                runSpacing: kCardGridSpacing,
+                spacing: spacing,
+                runSpacing: spacing,
                 children: List<Widget>.generate(
-                  m.columns * 3,
+                  columns * 3,
                   (_) => SizedBox(
-                    width: m.cellWidth,
-                    height: m.cellHeight,
-                    child: const SkeletonCard(),
+                    width: itemWidth,
+                    child: const _SkeletonCard(),
                   ),
                 ),
               );
@@ -332,6 +346,46 @@ class _HomeBodyState extends State<HomeBody>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 骨架卡片：3:4 封面块 + 两行文字条，用于加载中的占位。
+class _SkeletonCard extends StatelessWidget {
+  const _SkeletonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final block = Theme.of(context).colorScheme.surfaceContainerHighest;
+    final radius = BorderRadius.circular(12);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        AspectRatio(
+          aspectRatio: 3 / 4,
+          child: Container(
+            decoration: BoxDecoration(color: block, borderRadius: radius),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: 96,
+          height: 14,
+          decoration: BoxDecoration(
+            color: block,
+            borderRadius: BorderRadius.circular(7),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          width: double.infinity,
+          height: 12,
+          decoration: BoxDecoration(
+            color: block,
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -361,18 +415,19 @@ class _HeroBanner extends StatelessWidget {
         if (title.isNotEmpty)
           Text(
             title,
-            style: Theme.of(
-              context,
-            ).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w500),
+            style: Theme.of(context)
+                .textTheme
+                .displaySmall
+                ?.copyWith(fontWeight: FontWeight.w500),
           ),
         if (subtitle.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
             subtitle,
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: AppLineHeight.body,
-            ),
+                  color: scheme.onSurfaceVariant,
+                  height: AppLineHeight.body,
+                ),
           ),
         ],
         if (buttons.isNotEmpty) ...[
@@ -398,3 +453,66 @@ class _HeroBanner extends StatelessWidget {
   }
 }
 
+/// 公告底部弹层：模态底部弹窗，可滚动长内容，底部「知道了」关闭。
+class _AnnouncementSheet extends StatelessWidget {
+  const _AnnouncementSheet({required this.content, required this.onOpen});
+
+  final String content;
+  final void Function(String) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.campaign_outlined, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '站点公告',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Html(
+                    data: content,
+                    onLinkTap: (href, _, _) {
+                      if (href != null) onOpen(href);
+                    },
+                    extensions: <HtmlExtension>[TableHtmlExtension()],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('知道了'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

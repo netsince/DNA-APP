@@ -2,6 +2,7 @@ import 'package:dna/pages/community_page.dart';
 import 'package:dna/pages/group_home_page.dart';
 import 'package:dna/pages/home_page.dart';
 import 'package:dna/pages/identity_page.dart';
+import 'package:dna/pages/moments_section.dart';
 import 'package:dna/pages/my_home_page.dart';
 import 'package:dna/pages/settings_page.dart';
 import 'package:dna/pages/world_page.dart';
@@ -19,6 +20,7 @@ List<SectionPageData> sectionAssembly(AppController controller) =>
       homeSection(controller),
       groupHomeSection(controller),
       myHomeSection(controller),
+      momentsSection(controller),
       identitySection(controller),
       worldSection(controller),
       communitySection(controller),

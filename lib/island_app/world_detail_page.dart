@@ -1,29 +1,23 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/island_app/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/me_page.dart';
 import 'package:dna/island_app/models/world_card.dart';
 import 'package:dna/island_app/server_config.dart';
 import 'package:dna/island_app/utils/auth_guard.dart';
 import 'package:dna/island_app/utils/time_format.dart';
-import 'package:dna/island_app/utils/async_controller.dart';
-import 'package:dna/utils/error_display.dart';
 import 'package:dna/island_app/widgets/avatar.dart';
 import 'package:dna/island_app/widgets/report_sheet.dart';
-import 'package:dna/island_app/widgets/status_badge.dart';
 import 'package:dna/island_app/world_import_sink.dart';
 import 'package:dna/island_app/world_tag_suggestions.dart';
 import 'package:dna/models/world.dart';
 import 'package:dna/island_app/world_publish_page.dart';
 import 'package:dna/services/world_export_import_service.dart';
 import 'package:dna/theme/tokens.dart';
-import 'package:dna/utils/action_table.dart';
 
 /// 世界卡详情：元信息 + 词条索引（分组 / 搜索 / 折叠）+ 1 条示例 + 「导入到我的世界」。
 ///
@@ -68,8 +62,7 @@ class WorldDetailPage extends StatefulWidget {
     required String id,
     required String reason,
     String? detail,
-  })?
-  reportSubmitter;
+  })? reportSubmitter;
 
   /// 收藏 toggle 回调；为空时走 [ApiClient.favoriteWorld]。
   final Future<Map<String, dynamic>> Function(String id)? favoriteToggler;
@@ -82,19 +75,13 @@ class WorldDetailPage extends StatefulWidget {
 }
 
 class _WorldDetailPageState extends State<WorldDetailPage> {
-  /// 详情加载统一由 [AsyncController] 托管（保留旧值：刷新时不把页面打回转圈）。
-  /// `_detail` / `_loading` / `_error` 只作为只读 getter 保留，页面里的读取点没改。
-  late final AsyncController<WorldCardSummary> _async =
-      AsyncController<WorldCardSummary>(_fetchDetail);
-
-  WorldCardSummary? get _detail => _async.value;
-  bool get _loading => _async.isInitialLoading;
-  String? get _error => _async.error;
-
+  WorldCardSummary? _detail;
+  bool _loading = true;
   bool _importing = false;
   bool _favoriting = false;
   bool _favorited = false;
   int _favoriteCount = 0;
+  String? _error;
 
   /// 词条本地过滤词（名字 / 触发词）。
   final TextEditingController _entryFilter = TextEditingController();
@@ -103,30 +90,37 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
   @override
   void initState() {
     super.initState();
-    _async.addListener(_onAsyncChanged);
     _load();
-  }
-
-  /// 详情变化时：同步收藏态（它们是从详情里派生的），并重建页面。
-  void _onAsyncChanged() {
-    if (!mounted) return;
-    final WorldCardSummary? v = _async.value;
-    setState(() {
-      if (v != null) {
-        _favorited = v.favorited;
-        _favoriteCount = v.favoriteCount;
-      }
-    });
   }
 
   @override
   void dispose() {
-    _async.dispose();
     _entryFilter.dispose();
     super.dispose();
   }
 
-  Future<void> _load() => _async.load();
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final WorldCardSummary parsed = await _fetchDetail();
+      if (!mounted) return;
+      setState(() {
+        _detail = parsed;
+        _favorited = parsed.favorited;
+        _favoriteCount = parsed.favoriteCount;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = '详情加载失败，稍后重试';
+        _loading = false;
+      });
+    }
+  }
 
   Future<WorldCardSummary> _fetchDetail() async {
     final Future<Map<String, dynamic>> Function(String)? loader =
@@ -142,8 +136,11 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     try {
       final WorldCardSummary parsed = await _fetchDetail();
       if (!mounted) return;
-      // 走 controller 的 setValue：监听里会同步收藏态并重建，不再手写 setState。
-      _async.setValue(parsed);
+      setState(() {
+        _detail = parsed;
+        _favorited = parsed.favorited;
+        _favoriteCount = parsed.favoriteCount;
+      });
     } catch (_) {
       // 刷新失败无所谓：页面上的旧数字仍然是对的（只是少了一次复制）。
     }
@@ -202,8 +199,8 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
         final Object? count = result['count'];
         if (count is num) _favoriteCount = count.toInt();
       });
-    } catch (e) {
-      if (mounted) _toast('操作失败：${describeError(e)}');
+    } catch (_) {
+      if (mounted) _toast('操作失败，请重试');
     } finally {
       if (mounted) setState(() => _favoriting = false);
     }
@@ -217,13 +214,12 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
       return;
     }
     try {
-      final writer =
-          widget.clipboardWriter ??
+      final writer = widget.clipboardWriter ??
           (String text) => Clipboard.setData(ClipboardData(text: text));
       await writer(url);
       if (mounted) _toast('已复制网页链接');
-    } catch (e) {
-      if (mounted) _toast('复制失败：${describeError(e)}');
+    } catch (_) {
+      if (mounted) _toast('复制失败，请重试');
     }
   }
 
@@ -265,7 +261,8 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     if (picked == null || !mounted) return;
 
     try {
-      final submit = widget.reportSubmitter ?? ApiClient.instance.submitReport;
+      final submit =
+          widget.reportSubmitter ?? ApiClient.instance.submitReport;
       await submit(
         type: 'world',
         id: widget.id,
@@ -274,9 +271,9 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
       );
       if (!mounted) return;
       _toast('举报已提交，管理员会尽快处理');
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      _toast('举报提交失败：${describeError(e)}');
+      _toast('举报提交失败，请重试');
     }
   }
 
@@ -312,10 +309,8 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
             tagSuggestions: suggestions,
             saveLabel: '保存并重新提审',
             onSave: (World edited) async {
-              await ApiClient.instance.updateWorld(
-                d.id,
-                jsonEncode(edited.toJson()),
-              );
+              await ApiClient.instance
+                  .updateWorld(d.id, jsonEncode(edited.toJson()));
             },
           ),
         ),
@@ -327,7 +322,7 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
   }
 
   void _toast(String text) {
-    showSnack(context, text);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -345,31 +340,41 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
             icon: Icon(_favorited ? Icons.bookmark : Icons.bookmark_border),
             onPressed: _favoriting ? null : _toggleFavorite,
           ),
-          // 菜单项由动作表渲染：项样式/图标尺寸照原来的
-          // `ListTile(dense, contentPadding: zero, Icon 20)` 传，观感不变。
-          rowActionMenu(
+          PopupMenuButton<String>(
             tooltip: '更多',
-            itemStyle: RowActionItemStyle.listTile,
-            iconSize: 20,
-            actions: <RowAction>[
-              RowAction(
-                id: 'edit',
-                label: '编辑',
-                icon: Icons.edit_outlined,
-                visible: _isMine,
-                onSelected: _edit,
+            onSelected: (String value) {
+              if (value == 'link') _copyLink();
+              if (value == 'report') _openReport();
+              if (value == 'edit') _edit();
+            },
+            itemBuilder: (_) => <PopupMenuEntry<String>>[
+              if (_isMine)
+                const PopupMenuItem<String>(
+                  value: 'edit',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_outlined, size: 20),
+                    title: Text('编辑'),
+                  ),
+                ),
+              const PopupMenuItem<String>(
+                value: 'link',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.link, size: 20),
+                  title: Text('复制链接'),
+                ),
               ),
-              RowAction(
-                id: 'link',
-                label: '复制链接',
-                icon: Icons.link,
-                onSelected: _copyLink,
-              ),
-              RowAction(
-                id: 'report',
-                label: '举报',
-                icon: Icons.flag_outlined,
-                onSelected: _openReport,
+              const PopupMenuItem<String>(
+                value: 'report',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.flag_outlined, size: 20),
+                  title: Text('举报'),
+                ),
               ),
             ],
           ),
@@ -382,10 +387,19 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const LoadingState();
+      return const Center(child: CircularProgressIndicator());
     }
     if (_error != null || _detail == null) {
-      return ErrorState(message: _error ?? '世界卡不存在', onRetry: _load);
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(_error ?? '世界卡不存在'),
+            AppSpacing.hMd,
+            TextButton(onPressed: _load, child: const Text('重试')),
+          ],
+        ),
+      );
     }
     final WorldCardSummary d = _detail!;
     final ThemeData theme = Theme.of(context);
@@ -472,9 +486,11 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               children: <Widget>[
-                // 世界卡标签是**只读元信息**：以前用 Chip 画，但它一个回调都没有，
-                // 长成 chip 只会让用户以为能点（审计 3.3 的典型例子）。
-                for (final String tag in d.tags) StatusBadge(label: tag),
+                for (final String tag in d.tags)
+                  Chip(
+                    label: Text(tag),
+                    visualDensity: VisualDensity.compact,
+                  ),
               ],
             ),
           ],
@@ -496,10 +512,10 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
       borderRadius: AppRadius.smAll,
       onTap: tappable
           ? () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => UserProfilePage(username: d.authorUsername),
-              ),
-            )
+                MaterialPageRoute<void>(
+                  builder: (_) => UserProfilePage(username: d.authorUsername),
+                ),
+              )
           : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -546,11 +562,14 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     final String text = pending
         ? '这个世界卡还在审核中，目前只有你自己能看到'
         : rejected
-        ? '这个世界卡未通过审核，其他人看不到'
-        : '这个世界卡已被下架，其他人看不到';
+            ? '这个世界卡未通过审核，其他人看不到'
+            : '这个世界卡已被下架，其他人看不到';
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(color: bg, borderRadius: AppRadius.smAll),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: AppRadius.smAll,
+      ),
       child: Row(
         children: <Widget>[
           Icon(
@@ -602,8 +621,7 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
           spacing: AppSpacing.xs,
           runSpacing: AppSpacing.xs,
           children: <Widget>[
-            for (final String name in d.entryNames)
-              _entryChip(context, name, const <String>[]),
+            for (final String name in d.entryNames) _entryChip(context, name, const <String>[]),
           ],
         ),
       ];
@@ -613,21 +631,21 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     final List<WorldEntryPreview> hits = filter.isEmpty
         ? index
         : index
-              .where((WorldEntryPreview e) => e.searchText.contains(filter))
-              .toList();
-    final List<WorldEntryPreview> people = hits
-        .where((WorldEntryPreview e) => e.isPerson)
-        .toList();
-    final List<WorldEntryPreview> nouns = hits
-        .where((WorldEntryPreview e) => !e.isPerson)
-        .toList();
+            .where((WorldEntryPreview e) => e.searchText.contains(filter))
+            .toList();
+    final List<WorldEntryPreview> people =
+        hits.where((WorldEntryPreview e) => e.isPerson).toList();
+    final List<WorldEntryPreview> nouns =
+        hits.where((WorldEntryPreview e) => !e.isPerson).toList();
 
     return <Widget>[
       Row(
         children: <Widget>[
           Expanded(child: _sectionTitle(context, '包含的词条')),
           Text(
-            filter.isEmpty ? '共 ${index.length} 条' : '命中 ${hits.length} 条',
+            filter.isEmpty
+                ? '共 ${index.length} 条'
+                : '命中 ${hits.length} 条',
             style: theme.textTheme.labelSmall?.copyWith(
               color: cs.onSurfaceVariant,
             ),
@@ -705,16 +723,13 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
         childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
         title: Text(
           label,
-          style: Theme.of(
-            context,
-          ).textTheme.titleSmall?.copyWith(fontWeight: AppWeight.medium),
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: AppWeight.medium,
+              ),
         ),
         subtitle: Text(
           '${items.length} 条',
-          style: TextStyle(
-            fontSize: AppFontSize.caption,
-            color: cs.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: AppFontSize.caption, color: cs.onSurfaceVariant),
         ),
         children: <Widget>[
           Align(
@@ -764,7 +779,9 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     final ThemeData theme = Theme.of(context);
     return Text(
       text,
-      style: theme.textTheme.titleSmall?.copyWith(fontWeight: AppWeight.medium),
+      style: theme.textTheme.titleSmall?.copyWith(
+        fontWeight: AppWeight.medium,
+      ),
     );
   }
 
@@ -776,7 +793,7 @@ class _WorldDetailPageState extends State<WorldDetailPage> {
     final String type = (entry['type'] ?? '').toString();
     final List<String> keys =
         (entry['keys'] as List?)?.whereType<String>().toList() ??
-        const <String>[];
+            const <String>[];
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(

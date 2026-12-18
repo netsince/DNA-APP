@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
+import 'app_empty_state.dart';
 import 'config_status_banner.dart';
 import 'fit_text.dart';
 
@@ -132,7 +132,12 @@ class ModelPicker extends StatelessWidget {
       // 首次拉取（列表还空着）时先给转圈，别让用户盯着「暂无可用模型」发呆。
       // 已有列表时刷新则保留列表，只把按钮置灰 —— 比整块换成转圈更少跳变。
       if (loading) {
-        const Widget spinner = AppLoadingState();
+        final Widget spinner = const Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+            child: CircularProgressIndicator(),
+          ),
+        );
         return fill ? Expanded(child: spinner) : spinner;
       }
       // 列表空但已选定模型（例如设置里存过一个模型、还没点过刷新）时，
@@ -157,29 +162,34 @@ class ModelPicker extends StatelessWidget {
         border: Border.all(color: AppBorder.color(cs)),
         borderRadius: AppRadius.xsAll,
       ),
-      // 单选就用单选控件（审计 4.3「只用颜色表达状态」/ 4.1）：以前是
-      // ListTile + 自绘的两个 radio 图标——视觉像 radio，语义上什么都没有
-      // （读屏读不出选中态，键盘也没有单选组的方向键行为）。
-      // 现在交给 RadioGroup + RadioListTile：选中态由控件自己表达，
-      // 命中区保持 ≥48dp（不再叠 dense/compact 密度）。
-      child: RadioGroup<String>(
-        groupValue: selectedModel,
-        onChanged: (String? value) {
-          if (value != null) {
-            onSelect(value);
-          }
-        },
-        child: ListView.separated(
-          shrinkWrap: !fill,
-          padding: EdgeInsets.zero,
-          itemCount: models.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (BuildContext context, int index) =>
-              RadioListTile<String>(
-                value: models[index],
-                title: FitText(models[index]),
+      child: ListView.separated(
+        shrinkWrap: !fill,
+        padding: EdgeInsets.zero,
+        itemCount: models.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (BuildContext context, int index) {
+          final String model = models[index];
+          final bool selected = model == selectedModel;
+          return ListTile(
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            leading: Icon(
+              selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: AppSize.iconInline,
+              color: selected ? cs.primary : cs.outline,
+            ),
+            title: FitText(
+              model,
+              style: TextStyle(
+                fontWeight: selected ? AppWeight.medium : AppWeight.regular,
+                color: selected ? cs.primary : null,
               ),
-        ),
+            ),
+            onTap: () => onSelect(model),
+          );
+        },
       ),
     );
 

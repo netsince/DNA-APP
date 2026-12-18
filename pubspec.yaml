@@ -16,10 +16,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.4.1+12
+version: 1.2.34+6167
 
 environment:
-  sdk: ^3.14.0
+  sdk: ^3.10.7
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -47,28 +47,26 @@ dependencies:
   path: ^1.9.0
   path_provider: ^2.1.5
   shared_preferences: ^2.5.3
-  share_plus: 13.3.1
+  share_plus: ^10.1.3
   hive: ^2.2.3
   hive_flutter: ^1.1.0
-  local_auth: ^3.0.2
-  local_auth_android: ^2.3.0
-  # auth_service 直接用它的 IOSAuthMessages 定制弹窗文案，属于直接依赖。
-  local_auth_darwin: ^2.0.5
-  # main.dart 的主题里用 CupertinoPageTransitionsBuilder（Material 拆包后它归 cupertino_ui）。
-  cupertino_ui: ^1.1.7
+  local_auth: ^2.3.0
+  local_auth_android: ^1.0.46
+  local_auth_ios: ^1.1.7
   url_launcher: ^6.3.1
   uuid: ^4.5.1
   tiktoken: ^1.0.3
   dynamic_color: ^1.7.0
   flutter_colorpicker: ^1.1.0
   archive: ^4.0.0
-  file_picker: 13.4.1
-  onnxruntime: ^1.4.1
+  file_picker: ^8.1.7
   ffi: ^2.0.1
   audioplayers: ^6.7.1
   crypto: ^3.0.7
-  package_info_plus: 10.2.2
+  package_info_plus: ^9.0.1
   animations: ^2.2.0
+
+  # 离线语音输入：sherpa-onnx 流式识别 + 麦克风采集（定制版曾因瘦身移除，现恢复）
 
   # ---- 以下是随「岛」一起复制进来的依赖 ----
   # 富文本（茶馆帖子/文章/评论正文）、离线大图查看、瀑布流网格、金额精度。
@@ -84,8 +82,9 @@ dependencies:
   html: 0.15.6
   extended_image: ^10.1.0
   flutter_staggered_grid_view: ^0.7.0
-  decimal: ^3.2.7
-  material_ui: 1.11.1
+  decimal: ^2.3.3
+  webview_flutter: ^4.14.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -115,6 +114,13 @@ flutter_launcher_icons:
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
+# record 5.2.1 将 record_linux 约束在 ^0.7.0（实际仅解析到 0.7.2），
+# 但 record_platform_interface 被解析到 1.6.0；0.7.2 未实现 1.6.0 新增的
+# startStream / hasPermission(request) 等抽象成员，导致 Linux 构建失败。
+# 强制使用实现了 1.6.0 接口的 record_linux 1.3.1（要求 Flutter>=3.24、Dart>=3.5）。
+dependency_overrides:
+  record_linux: 1.3.1
+
 # The following section is specific to Flutter packages.
 flutter:
 
@@ -126,17 +132,17 @@ flutter:
   # 应用图标预览图（设置页展示备用图标）
   shaders:
     - shaders/liquid_glass.frag
-    - shaders/glass_logo.frag
 
   assets:
     - assets/app_icon.png
     - assets/app_icon_alt.png
+    - assets/splash/a1/
+    - assets/splash/a2/
+    - assets/splash/a3/
+    - assets/splash/a4/
     - assets/icons/
+    - assets/web/
     - assets/tts/tts_speaker.json
-    # 模型能力快照（模型 id → 是否支持图片/音频/视频/PDF + 上下文窗口）
-    - assets/data/
-    # 预置角色卡（普通 .dnata，OOBE 完成时按 index.json 顺序释放）
-    - assets/presets/
     # 本项目许可证全文（关于页「许可证」标签页读取展示）
     - LICENSE-nSPPL
     - LICENSE-CC
@@ -160,13 +166,6 @@ flutter:
           weight: 400
         - asset: assets/fonts/SourceHanSansSC-Medium.otf
           weight: 500
-    # 等宽字体：只用于需要「一个字符一个位置」的地方（API 密钥、代码类文本）。
-    # 密钥是一串随机字符，用户真正要确认的是「复制全了没有、首尾对不对」，
-    # 等宽比遮挡有用。授权同为 SIL OFL 1.1（见 LICENSE-OFL）。
-    - family: JetBrainsMono
-      fonts:
-        - asset: assets/fonts/JetBrainsMono-Regular.ttf
-          weight: 400
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -193,12 +192,3 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
-
-# 本地分叉（vendored fork）：
-# flutter_image_compress_common 1.1.1 把 `apply plugin: 'kotlin-android'` 放在
-# if 分支里，运行时并不执行，但 Flutter 是按行正则扫脚本文本做「是否仍 apply KGP」
-# 的判断，于是每次构建都误报。详见 packages/flutter_image_compress_common/
-# android/build.gradle 顶部的说明。上游修复后可删掉这段。
-dependency_overrides:
-  flutter_image_compress_common:
-    path: packages/flutter_image_compress_common

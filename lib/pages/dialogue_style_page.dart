@@ -1,12 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/utils/ui_feedback.dart';
-
-import '../utils/action_table.dart';
-
-import '../../widgets/app_editor_frame.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../models/ta.dart';
 import '../state/app_controller.dart';
+import '../widgets/app_editor_frame.dart';
 import '../widgets/fit_text.dart';
 import 'dialogue_style/dialogue_style_form.dart';
 
@@ -66,7 +62,9 @@ class _DialogueStylePageState extends State<DialogueStylePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showSnack(context, _errorText(e));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: FitText(_errorText(e))),
+      );
       return;
     }
     if (!mounted) return;
@@ -81,9 +79,24 @@ class _DialogueStylePageState extends State<DialogueStylePage> {
       Navigator.of(context).pop(result);
       return;
     }
-    // 「放弃修改？」的文案与按钮由动作表统一（5 个外壳原来各抄一遍）。
-    if (!await confirmDiscardEdits(context)) return;
-    if (!mounted) return;
+    final bool? discard = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const FitText('放弃修改？'),
+        content: const FitText('还有未保存的修改，返回会丢失。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const FitText('继续编辑'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const FitText('放弃'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || discard != true) return;
     Navigator.of(context).pop(result);
   }
 
@@ -96,22 +109,21 @@ class _DialogueStylePageState extends State<DialogueStylePage> {
       appBar: AppBar(
         title: const FitText('对话风格（语气范例）'),
         actions: <Widget>[
-          TextButton(
+          IconButton(
             onPressed: _save,
-            child: const FitText('保存'),
+            icon: const Icon(Icons.check),
+            tooltip: '保存',
           ),
         ],
-      ),
-      // 「添加一轮范例」回到右下 FAB：它是这个页面的高频动作，
-      // 放在拇指区比收进顶栏图标更好按（审计回归 R4）。
-      floatingActionButton: AppEditorFab(
-        onPressed: _form.addTurn,
-        icon: const Icon(Icons.add),
-        label: const FitText('添加对话范例'),
       ),
       body: DialogueStyleForm(
         initial: widget.ta.dialogueStyle,
         formController: _form,
+      ),
+      floatingActionButton: AppEditorFab(
+        onPressed: _form.addTurn,
+        icon: const Icon(Icons.add),
+        label: const FitText('添加对话范例'),
       ),
       ),
     );

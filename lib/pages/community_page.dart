@@ -1,7 +1,6 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/widgets/state_views.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/island_app/card_publish_source.dart';
 import 'package:dna/island_app/ta_import_sink.dart';
@@ -172,7 +171,7 @@ class _CommunityBodyState extends State<CommunityBody> {
   Widget _buildContent(BuildContext context) {
     final CommunityPreload preload = CommunityPreload.instance;
     if (!preload.isBooted) {
-      return const AppLoadingState();
+      return const Center(child: CircularProgressIndicator());
     }
     if (preload.needsSetup) {
       return ServerSetupPage(
@@ -187,7 +186,7 @@ class _CommunityBodyState extends State<CommunityBody> {
       );
     }
     return ListenableBuilder(
-      listenable: widget.controller.settingsChanges,
+      listenable: widget.controller,
       builder: (BuildContext context, Widget? _) => RootShell(
         // 设置里关掉「返回主应用」就传 null：顶栏那个按钮和侧边栏底部的
         // 条目都跟着消失（两处都是 onExitToMainApp != null 才渲染）。

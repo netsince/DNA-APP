@@ -14,7 +14,7 @@ import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/theme/font_scale.dart';
 import 'package:dna/widgets/app_section.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,10 +31,6 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 Future<AppController> boot({int fontSizeStep = 0}) async {
@@ -155,21 +151,15 @@ void main() {
       );
       await tester.pump();
 
-      // 数值项现在是「摘要行 + 展开才见滑杆」：先滚到「字号」、点开，再取滑杆。
-      final Finder row = find.text('字号').first;
-      await tester.scrollUntilVisible(
-        row,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-
       final Finder sliderFinder = find.byWidgetPredicate(
         (Widget w) => w is Slider && w.max == AppFontScale.maxStep.toDouble(),
       );
-      expect(sliderFinder, findsOneWidget, reason: '展开后应出现字号滑杆');
+      await tester.dragUntilVisible(
+        sliderFinder,
+        find.byType(ListView),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
 
       final Slider slider = tester.widget<Slider>(sliderFinder);
       expect(slider.value, 0, reason: '默认跟随系统');

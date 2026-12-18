@@ -1,13 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
-import '../theme/tokens.dart';
 import '../state/app_controller.dart';
 import '../utils/platform_capabilities.dart';
 import '../utils/ui_feedback.dart';
 import '../widgets/app_icon_flight.dart';
 import '../widgets/app_section.dart';
 import 'conversation_create_page.dart';
+import 'recommend_page.dart';
 import 'search_page.dart';
 import 'home/home_widgets.dart';
 import 'package:dna/widgets/fit_text.dart';
@@ -51,7 +51,6 @@ SectionPageData homeSection(AppController controller) {
 
   return SectionPageData(
     section: AppSection.home,
-    contentMaxWidth: AppSize.pageMaxWidth,
     showArchived: showArchived,
     appBar: (BuildContext context) => ValueListenableBuilder<bool>(
       valueListenable: showArchived,
@@ -59,6 +58,13 @@ SectionPageData homeSection(AppController controller) {
         title: FitText(archived ? '归档' : '消息'),
         actions: <Widget>[
           // 搜索页 / 新建会话页:从图标位置放大,返回时缩回。
+          if (controller.settings.enableCommunity)
+            AppBarIconAction<bool>(
+              tooltip: '推荐角色卡',
+              icon: Icons.auto_awesome_outlined,
+              pageBuilder: (BuildContext context) =>
+                  RecommendPage(controller: controller),
+            ),
           AppBarIconAction<bool>(
             tooltip: '搜索',
             icon: Icons.search_outlined,

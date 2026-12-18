@@ -1,11 +1,6 @@
-import 'package:material_ui/material_ui.dart';
-import '../theme/tokens.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
-import '../widgets/form_draft.dart';
-import '../widgets/form_fields.dart';
-import '../widgets/submit_form.dart';
 
 /// BYOK 代理（外链/API 转发）配置页。
 ///
@@ -19,17 +14,13 @@ class ProxyConfigPage extends StatefulWidget {
 }
 
 class _ProxyConfigPageState extends State<ProxyConfigPage> {
-  /// 三个文本字段的草稿（控制器由草稿持有，页面不再各 new 一个）。
-  final FormDraft _draft = FormDraft(
-    textFields: <String>['baseUrl', 'apiKey', 'remark'],
-  );
-
-  /// 提交态（忙态 + 就地错误）。保存 / 重置 / 删除共用这一份。
-  final SubmitFormState _submit = SubmitFormState();
-
+  final TextEditingController _baseUrlController = TextEditingController();
+  final TextEditingController _apiKeyController = TextEditingController();
+  final TextEditingController _remarkController = TextEditingController();
   final FocusNode _baseUrlFocus = FocusNode();
 
   bool _loading = true;
+  bool _saving = false;
   bool _configured = false;
   bool _enabled = true;
   bool _editing = false;
@@ -41,22 +32,14 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
   @override
   void initState() {
     super.initState();
-    _submit.addListener(_onSubmitChanged);
     _load();
-  }
-
-  /// 提交态变了就重建（忙态按钮 / 错误横幅都从这里来）。
-  void _onSubmitChanged() {
-    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    // 只摘监听、不 dispose _submit：提交请求可能在页面 pop 之后才回来，
-    // 那时 run() 会 notifyListeners()，对已 dispose 的 ChangeNotifier 通知会断言失败；
-    // 摘掉监听后既不会 setState-after-dispose，也没有监听者需要唤醒。
-    _submit.removeListener(_onSubmitChanged);
-    _draft.dispose();
+    _baseUrlController.dispose();
+    _apiKeyController.dispose();
+    _remarkController.dispose();
     _baseUrlFocus.dispose();
     super.dispose();
   }
@@ -71,9 +54,8 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
         _enabled = cfg['enabled'] == true;
         _publicBaseUrl = (cfg['public_base_url'] ?? '').toString();
         _token = (cfg['token'] ?? '').toString();
-        _draft.controller('baseUrl').text =
-            (cfg['upstream_base_url'] ?? '').toString();
-        _draft.controller('remark').text = (cfg['remark'] ?? '').toString();
+        _baseUrlController.text = (cfg['upstream_base_url'] ?? '').toString();
+        _remarkController.text = (cfg['remark'] ?? '').toString();
         _editing = false;
         _loading = false;
       });
@@ -86,12 +68,13 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    showSnack(context, msg, duration: const Duration(seconds: 3));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
   }
 
   Future<void> _save() async {
-    final baseUrl = _draft.text('baseUrl');
-    // 校验时机与提示保持不变：仍先弹一句、再把焦点带回该字段。
+    final baseUrl = _baseUrlController.text.trim();
     if (baseUrl.isEmpty) {
       _snack('请填写上游 Base URL');
       _baseUrlFocus.requestFocus();
@@ -102,20 +85,23 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       _baseUrlFocus.requestFocus();
       return;
     }
-    await _submit.run(
-      errorPrefix: '保存失败',
-      action: () async {
-        await ApiClient.instance.saveProxyConfig(
-          upstreamBaseUrl: baseUrl,
-          upstreamApiKey: _draft.text('apiKey'),
-          remark: _draft.text('remark'),
-          enabled: _enabled,
-        );
-        if (!mounted) return;
-        _snack(_configured ? '配置已更新' : '配置已保存');
-        await _load();
-      },
-    );
+    setState(() => _saving = true);
+    try {
+      await ApiClient.instance.saveProxyConfig(
+        upstreamBaseUrl: baseUrl,
+        upstreamApiKey: _apiKeyController.text.trim(),
+        remark: _remarkController.text.trim(),
+        enabled: _enabled,
+      );
+      if (!mounted) return;
+      _snack(_configured ? '配置已更新' : '配置已保存');
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      _snack('保存失败：$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _resetToken() async {
@@ -137,15 +123,17 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _submit.run(
-      errorPrefix: '重置失败',
-      action: () async {
-        final newToken = await ApiClient.instance.resetProxyToken();
-        if (!mounted) return;
-        setState(() => _token = newToken);
-        _snack('令牌已重置');
-      },
-    );
+    setState(() => _saving = true);
+    try {
+      final newToken = await ApiClient.instance.resetProxyToken();
+      if (!mounted) return;
+      setState(() => _token = newToken);
+      _snack('令牌已重置');
+    } catch (e) {
+      if (mounted) _snack('重置失败：$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _deleteConfig() async {
@@ -170,16 +158,18 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _submit.run(
-      errorPrefix: '删除失败',
-      action: () async {
-        await ApiClient.instance.deleteProxyConfig();
-        if (!mounted) return;
-        _snack('配置已删除');
-        _draft.controller('apiKey').clear();
-        await _load();
-      },
-    );
+    setState(() => _saving = true);
+    try {
+      await ApiClient.instance.deleteProxyConfig();
+      if (!mounted) return;
+      _snack('配置已删除');
+      _apiKeyController.clear();
+      await _load();
+    } catch (e) {
+      if (mounted) _snack('删除失败：$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   void _copy(String text) {
@@ -195,7 +185,7 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: AppInsets.card,
+              padding: const EdgeInsets.all(16),
               children: <Widget>[
                 _infoBanner(context),
                 const SizedBox(height: 16),
@@ -211,10 +201,10 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
   Widget _infoBanner(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: scheme.secondaryContainer.withValues(alpha: AppAlpha.half),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        color: scheme.secondaryContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,47 +229,34 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       Card(
         margin: EdgeInsets.zero,
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               _labelRow(context, '状态', _enabled ? '已启用' : '已停用'),
-              _labelRow(context, '上游 Base URL', _draft.rawText('baseUrl')),
-              if (_draft.rawText('remark').isNotEmpty)
-                _labelRow(context, '备注', _draft.rawText('remark')),
+              _labelRow(context, '上游 Base URL', _baseUrlController.text),
+              if (_remarkController.text.isNotEmpty)
+                _labelRow(context, '备注', _remarkController.text),
               const Divider(height: 24),
-              _copyableRow(
-                context,
-                '对外 Base URL',
-                _publicBaseUrl,
-                () => _copy(_publicBaseUrl),
-              ),
+              _copyableRow(context, '对外 Base URL', _publicBaseUrl, () => _copy(_publicBaseUrl)),
               _copyableRow(context, '访问令牌', _token, () => _copy(_token)),
             ],
           ),
         ),
       ),
       const SizedBox(height: 16),
-      // 重置令牌 / 删除配置的失败原因就地显示在这里（它们都在已配置视图）。
-      FormErrorBanner(message: _submit.errorText),
       Row(
         children: <Widget>[
           Expanded(
             child: FilledButton.tonal(
-              onPressed: _submit.busy
-                  ? null
-                  : () => setState(() {
-                    // 切视图时清掉上一次的失败原因，避免旧错误残留在横幅里。
-                    _submit.clearError();
-                    _editing = true;
-                  }),
+              onPressed: _saving ? null : () => setState(() => _editing = true),
               child: const Text('编辑配置'),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: OutlinedButton(
-              onPressed: _submit.busy ? null : _resetToken,
+              onPressed: _saving ? null : _resetToken,
               child: const Text('重置令牌'),
             ),
           ),
@@ -288,7 +265,7 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       const SizedBox(height: 12),
       Center(
         child: TextButton.icon(
-          onPressed: _submit.busy ? null : _deleteConfig,
+          onPressed: _saving ? null : _deleteConfig,
           style: TextButton.styleFrom(foregroundColor: scheme.error),
           icon: const Icon(Icons.delete_outline),
           label: const Text('删除转发配置'),
@@ -300,55 +277,56 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
   List<Widget> _buildEditView(BuildContext context, ColorScheme scheme) {
     return <Widget>[
       _sectionTitle(context, _configured ? '编辑配置' : '新建配置'),
-      FormTextField(
-        draft: _draft,
-        id: 'baseUrl',
-        label: '上游 Base URL',
-        hint: 'https://api.openai.com/v1',
-        keyboardType: TextInputType.url,
+      TextField(
+        controller: _baseUrlController,
         focusNode: _baseUrlFocus,
-        border: const OutlineInputBorder(),
-      ),
-      const SizedBox(height: 16),
-      FormTextField(
-        draft: _draft,
-        id: 'apiKey',
-        label: '上游 API Key',
-        hint: _configured ? '留空保持不变' : 'sk-...',
-        obscureText: _obscureKey,
-        border: const OutlineInputBorder(),
-        suffixIcon: IconButton(
-          icon: Icon(_obscureKey ? Icons.visibility : Icons.visibility_off),
-          onPressed: () => setState(() => _obscureKey = !_obscureKey),
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(
+          labelText: '上游 Base URL',
+          hintText: 'https://api.openai.com/v1',
+          border: OutlineInputBorder(),
         ),
       ),
       const SizedBox(height: 16),
-      FormTextField(
-        draft: _draft,
-        id: 'remark',
-        label: '备注（可选）',
-        hint: '如：主力模型代理',
-        maxLength: 120,
-        border: const OutlineInputBorder(),
+      TextField(
+        controller: _apiKeyController,
+        obscureText: _obscureKey,
+        decoration: InputDecoration(
+          labelText: '上游 API Key',
+          hintText: _configured ? '留空保持不变' : 'sk-...',
+          border: const OutlineInputBorder(),
+          suffixIcon: IconButton(
+            icon: Icon(_obscureKey ? Icons.visibility : Icons.visibility_off),
+            onPressed: () => setState(() => _obscureKey = !_obscureKey),
+          ),
+        ),
       ),
-      // 保存失败的原因就地显示在字段下方（原来只弹一句 snackbar）。
-      FormErrorBanner(message: _submit.errorText),
+      const SizedBox(height: 16),
+      TextField(
+        controller: _remarkController,
+        maxLength: 120,
+        decoration: const InputDecoration(
+          labelText: '备注（可选）',
+          hintText: '如：主力模型代理',
+          border: OutlineInputBorder(),
+        ),
+      ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('启用转发'),
         subtitle: const Text('停用后令牌将无法转发请求'),
         value: _enabled,
-        onChanged: _submit.busy ? null : (v) => setState(() => _enabled = v),
+        onChanged: _saving ? null : (v) => setState(() => _enabled = v),
       ),
       const SizedBox(height: 16),
       Row(
         children: <Widget>[
           Expanded(
             child: OutlinedButton(
-              onPressed: _submit.busy || !_configured
+              onPressed: _saving || !_configured
                   ? null
                   : () {
-                      _draft.controller('apiKey').clear();
+                      _apiKeyController.clear();
                       setState(() => _editing = false);
                     },
               child: const Text('取消'),
@@ -356,10 +334,15 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: FormSubmitButton(
-              label: '保存',
-              busy: _submit.busy,
-              onPressed: _save,
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('保存'),
             ),
           ),
         ],
@@ -372,9 +355,10 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
       padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         title,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500),
+        style: Theme.of(context)
+            .textTheme
+            .titleSmall
+            ?.copyWith(fontWeight: FontWeight.w500),
       ),
     );
   }
@@ -389,9 +373,10 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
             width: 110,
             child: Text(
               label,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.outline,
-              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.outline),
             ),
           ),
           Expanded(
@@ -402,12 +387,7 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
     );
   }
 
-  Widget _copyableRow(
-    BuildContext context,
-    String label,
-    String value,
-    VoidCallback onCopy,
-  ) {
+  Widget _copyableRow(BuildContext context, String label, String value, VoidCallback onCopy) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -417,9 +397,10 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
             width: 110,
             child: Text(
               label,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.outline,
-              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.outline),
             ),
           ),
           Expanded(
@@ -429,7 +410,6 @@ class _ProxyConfigPageState extends State<ProxyConfigPage> {
             ),
           ),
           IconButton(
-            tooltip: '复制',
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.copy, size: 18),
             onPressed: onCopy,

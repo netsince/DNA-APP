@@ -22,7 +22,7 @@ const double kChatSidebarFullWidth =
 /// 浮层盖在**全宽的聊天视图**上,于是角色背景立绘会一直铺到侧栏底下,
 /// 侧栏用「半透明 + 高斯模糊」把它虚化透出来 —— 与气泡透出背景是
 /// 同一套设计语言,不会出现一块和背景无关的死板色块。
-/// 聊天内容则按侧栏宽度整体内缩(见 `ChatSurface.contentLeftInset`),
+/// 聊天内容则按侧栏宽度整体内缩(见 `ChatConversationView.contentLeftInset`),
 /// 所以浮层不会压住消息。
 ///
 /// ## 收起/展开
@@ -104,10 +104,14 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
 
   // ---------- 数据 ----------
 
-  /// 按 id 查会话（单聊 + 群聊）。只查单聊列表时，群聊会返回 null，
-  /// 「当前是不是群聊」就判不出来 —— 判定逻辑见 [_taIdOfCurrentConversation]。
-  Conversation? _conversationById(String id) =>
-      widget.controller.getConversationById(id);
+  Conversation? _conversationById(String id) {
+    for (final Conversation conversation in widget.controller.conversations) {
+      if (conversation.id == id) {
+        return conversation;
+      }
+    }
+    return null;
+  }
 
   /// 当前会话所属角色(群聊返回 null —— 侧栏不含群聊)。
   String? _taIdOfCurrentConversation() {
@@ -120,6 +124,17 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
     return current.taId;
   }
 
+  /// 左列:按「我家」顺序,只保留有非归档 1:1 会话的角色。
+  List<TA> _characters() {
+    final Set<String> withChats = <String>{
+      for (final Conversation conversation in widget.controller.conversations)
+        if (!conversation.isGroup && !conversation.archived) conversation.taId,
+    };
+    return <TA>[
+      for (final TA ta in widget.controller.tas)
+        if (withChats.contains(ta.id)) ta,
+    ];
+  }
 
   /// 右列:该角色的非归档 1:1 会话(排序与文案见
   /// utils/conversation_labels.dart —— 与角色展示页共用同一份)。
@@ -139,7 +154,7 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
   // ---------- 滚动定位 ----------
 
   void _revealCurrent() {
-    final List<TA> characters = charactersWithChats(widget.controller);
+    final List<TA> characters = _characters();
     final String? taId = _effectiveTaId(characters);
     _reveal(
       _characterScroll,
@@ -181,12 +196,12 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
           // Material 祖先(InkWell 会直接报错),所以自己带一个;
           // 底色用半透明,配合上面的模糊透出底下的角色立绘。
           child: Material(
-            color: colorScheme.surface.withValues(alpha: AppAlpha.a72),
+            color: colorScheme.surface.withValues(alpha: GlassQualityStore.instance.alphaOf(0.42)),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(
                   right: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: AppAlpha.half),
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.5),
                   ),
                 ),
               ),
@@ -196,9 +211,9 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
                 minWidth: kChatSidebarFullWidth,
                 maxWidth: kChatSidebarFullWidth,
                 child: ListenableBuilder(
-                  listenable: widget.controller.dataChanges,
+                  listenable: widget.controller,
                   builder: (BuildContext context, Widget? _) {
-                    final List<TA> characters = charactersWithChats(widget.controller);
+                    final List<TA> characters = _characters();
                     final String? taId = _effectiveTaId(characters);
                     final List<Conversation> chats = _chatsOf(taId);
                     return Row(
@@ -234,11 +249,10 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
         alignment: Alignment.topCenter,
         child: Padding(
           padding: const EdgeInsets.only(top: 6),
-          // 命中区取满把手宽度（= touchTarget）。去掉 compact 密度与
-          // iconSize:18 的组合：那会把命中区压到 ~28dp（审计 4.3）。
           child: IconButton(
             tooltip: widget.collapsed ? '展开快速切换栏' : '收起快速切换栏',
-            iconSize: 20,
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
             onPressed: widget.onToggleCollapsed,
             icon: AnimatedRotation(
               turns: widget.collapsed ? 0.5 : 0,

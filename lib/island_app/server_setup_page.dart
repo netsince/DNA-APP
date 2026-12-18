@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/server_config.dart';
 import 'package:dna/widgets/server_address_form.dart';
@@ -98,17 +98,14 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
                 children: [
                   Text(
                     '设置服务器地址',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
+                    style: theme.textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 8),
-                  Text(
+                  const Text(
                     '无法连接官方服务器。请检查网络后重试，或改填你的自建服务器地址。'
                     'DNAISLAND 是开源项目，官方与自建服务器都受支持。',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    style: TextStyle(color: Colors.grey),
                   ),
                   const SizedBox(height: 24),
                   ServerAddressForm(

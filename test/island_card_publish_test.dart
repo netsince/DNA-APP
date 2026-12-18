@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -83,8 +83,7 @@ void main() {
       (sent!['dialogue_style'] as List).first,
       <String, String>{'user': '你好', 'assistant': '你好呀'},
     );
-    // showSnack 把文案包进 FitText（继承 Text 又包一层 Text），find.text 会数到两个。
-    expect(find.text('已提交，等待审核'), findsWidgets);
+    expect(find.text('已提交，等待审核'), findsOneWidget);
   });
 
   testWidgets('导出 JSON 复制到剪贴板', (WidgetTester tester) async {
@@ -160,10 +159,7 @@ void main() {
     final String body = src.substring(start, start + 1600);
     expect(body.contains('try {'), isTrue, reason: '_save 必须捕获异常');
     expect(body.contains('_errorText(e)'), isTrue, reason: '失败原因要弹给用户看');
-    // 这条守护断言的是「用户能看到失败原因」，不是「必须手写 SnackBar」。
-    // 主程序已统一走 showSnack（见 docs/TESTING_CONVENTIONS.md 第 4 条：
-    // 单源守卫应断言入口，而不是断言实现长什么样）。
-    expect(body.contains('showSnack('), isTrue, reason: '原因要经统一入口 showSnack 展示');
+    expect(body.contains('SnackBar('), isTrue, reason: '原因要通过 SnackBar 展示');
   });
 
   testWidgets('未登录时点发布会被拦住', (WidgetTester tester) async {
@@ -186,8 +182,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '发布'));
     await tester.pumpAndSettle();
     expect(sent, isNull, reason: '未登录不该真的发出去');
-    // showSnack 把文案包进 FitText（继承 Text 又包一层 Text），find.text 会数到两个。
-    expect(find.text('请先登录后再发布'), findsWidgets);
+    expect(find.text('请先登录后再发布'), findsOneWidget);
   });
 
   testWidgets('新建：编辑器按钮写「发布到社区」，点它真的发布',
@@ -258,8 +253,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '发布'));
     await tester.pumpAndSettle();
     expect(sent, isNull, reason: '空名字不该发出去');
-    // showSnack 把文案包进 FitText（继承 Text 又包一层 Text），find.text 会数到两个。
-    expect(find.text('请填写角色卡名称'), findsWidgets);
+    expect(find.text('请填写角色卡名称'), findsOneWidget);
   });
 
   test('名称必填只在社区发布侧，不能污染共享编辑器', () {
@@ -271,107 +265,5 @@ void main() {
     final String publish =
         File('lib/island_app/card_publish_page.dart').readAsStringSync();
     expect(publish.contains('请填写角色卡名称'), isTrue);
-  });
-
-  group('带着外来溯源包的卡不允许再上传', () {
-    TA imported({String id = 'imp', String name = '别人的卡'}) => TA(
-          id: id,
-          name: name,
-          gender: '女',
-          persona: '人设',
-          intro: '简介',
-          opening: '开场白',
-          tags: const <String>['奇幻'],
-          images: const <String, String>{},
-          dialogueStyle: const <DialogueTurn>[],
-          // 社区导出的包里有 _lk / fx / dataverification，这里只要非空即可。
-          protection: <String, dynamic>{'_lk': 'locked'},
-        );
-
-    test('判定只看有没有溯源包（复制到剪贴板那条路也覆盖）', () {
-      expect(imported().canPublishToCommunity, isFalse);
-      expect(_card().canPublishToCommunity, isTrue);
-      // 空 map 不算「带着包」——别把脏数据当成外来卡。
-      expect(
-        _card().copyWith(protection: <String, dynamic>{}).canPublishToCommunity,
-        isTrue,
-      );
-    });
-
-    testWidgets('发布按钮灰掉并说明原因，点了也不会发请求',
-        (WidgetTester tester) async {
-      AuthSession.instance.debugSetSession(
-        token: 'test-token',
-        user: <String, dynamic>{'username': 'tester'},
-      );
-      addTearDown(() => AuthSession.instance.debugSetSession());
-
-      Map<String, dynamic>? sent;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CardPublishBody(
-              source: _FakeSource(<TA>[imported()]),
-              publisher: (Map<String, dynamic> payload) async {
-                sent = payload;
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('来自社区，不能再上传'), findsOneWidget);
-      final FilledButton button = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '发布'),
-      );
-      expect(button.onPressed, isNull,
-          reason: '灰掉而不是隐藏：隐藏会让人以为卡丢了');
-
-      await tester.tap(
-        find.widgetWithText(FilledButton, '发布'),
-        warnIfMissed: false,
-      );
-      await tester.pumpAndSettle();
-      expect(sent, isNull, reason: '禁用态不能被点穿');
-    });
-
-    testWidgets('同列表里的原创卡仍然可发（只挡外来的那张）',
-        (WidgetTester tester) async {
-      AuthSession.instance.debugSetSession(
-        token: 'test-token',
-        user: <String, dynamic>{'username': 'tester'},
-      );
-      addTearDown(() => AuthSession.instance.debugSetSession());
-
-      Map<String, dynamic>? sent;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CardPublishBody(
-              source: _FakeSource(<TA>[
-                imported(),
-                _card(id: 'mine', name: '我写的卡'),
-              ]),
-              publisher: (Map<String, dynamic> payload) async {
-                sent = payload;
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // 两张卡各一个「发布」，只有原创那张可点。
-      final List<FilledButton> buttons =
-          tester.widgetList<FilledButton>(find.widgetWithText(FilledButton, '发布')).toList();
-      expect(buttons.length, 2);
-      expect(buttons.where((FilledButton b) => b.onPressed == null).length, 1);
-
-      await tester.tap(find.widgetWithText(FilledButton, '发布').last);
-      await tester.pumpAndSettle();
-      expect(sent, isNotNull);
-      expect(sent!['name'], '我写的卡');
-    });
   });
 }

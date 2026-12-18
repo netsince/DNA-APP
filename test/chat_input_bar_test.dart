@@ -1,5 +1,4 @@
-import 'package:dna/models/attachment_draft.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,10 +24,6 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
 }
 
 void main() {
@@ -59,8 +54,6 @@ void main() {
           controller: controller,
           inputController: input,
           inputFocusNode: focus,
-          attachments: AttachmentDraft(),
-          visionEnabled: false,
           sending: sending,
           inspirationInProgress: false,
           onSend: () => sendCalls++,

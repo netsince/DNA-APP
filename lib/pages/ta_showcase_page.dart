@@ -1,15 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../models/conversation.dart';
 import '../models/dialogue_style.dart';
 import '../models/ta.dart';
-import '../models/ta_gender.dart';
 import '../services/image_storage.dart';
 import '../state/app_controller.dart';
 import '../theme/tokens.dart';
 import '../utils/conversation_labels.dart';
 import '../utils/id_utils.dart';
-import '../widgets/detail_section.dart';
 import '../widgets/fit_text.dart';
 import '../widgets/ta_avatar.dart';
 import '../widgets/ta_cover.dart';
@@ -49,35 +47,20 @@ class TaShowcasePage extends StatefulWidget {
   final String taId;
 
   /// 宽于这个宽度就一分为二(与栏目内容列的阈值一致)。
-  /// 双栏阈值（M3 medium 上界）。原本是 900 的字面量，与别页不一致。
-  static const double wideBreakpoint = AppBreakpoints.mediumMax;
+  static const double wideBreakpoint = 900;
 
   @override
   State<TaShowcasePage> createState() => _TaShowcasePageState();
 }
 
-class _TaShowcasePageState extends State<TaShowcasePage>
-    with SingleTickerProviderStateMixin {
-  /// 两个平级视图:0 = 介绍,1 = 已有聊天。
-  ///
-  /// 选中态、指示器动画、读屏/tab 语义都交给 M3 的 [TabBar]
-  /// (审计 3.1:以前是自绘胶囊 + GestureDetector 伪装的 tab)。
-  /// 固定两个 tab,不需要动态重建控制器。
-  late final TabController _tabController = TabController(
-    length: 2,
-    vsync: this,
-  );
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+class _TaShowcasePageState extends State<TaShowcasePage> {
+  /// 0 = 介绍,1 = 已有聊天。
+  int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[widget.controller.dataChanges, widget.controller.settingsChanges]),
+      listenable: widget.controller,
       builder: (BuildContext context, Widget? _) {
         final TA? ta = widget.controller.getTaById(widget.taId);
         if (ta == null) {
@@ -120,15 +103,9 @@ class _TaShowcasePageState extends State<TaShowcasePage>
             children: <Widget>[
               _buildWideHeader(context, ta),
               _buildTabBar(context),
-              // 宽屏有界高度:用标准 TabBarView(左右滑动 + 指示器跟随)。
-              // 每个 tab 自带滚动,等价于原来的"整块 SingleChildScrollView"。
               Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: <Widget>[
-                    SingleChildScrollView(child: _buildIntro(ta)),
-                    SingleChildScrollView(child: _buildChats(context, chats)),
-                  ],
+                child: SingleChildScrollView(
+                  child: _buildTabContent(context, ta, chats),
                 ),
               ),
               _buildStartChatBar(context, ta),
@@ -149,14 +126,7 @@ class _TaShowcasePageState extends State<TaShowcasePage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               _buildTabBar(context),
-              // 窄屏是"hero + 一条长滚动页",TabBarView 需要的有界高度这里没有,
-              // 所以内容仍按当前 index 渲染并保留原有交叉淡入(行为与改造前等价,
-              // 且不会让两个 tab 的滚动视图同时挂在同一棵树上)。
-              AnimatedBuilder(
-                animation: _tabController,
-                builder: (BuildContext context, Widget? _) =>
-                    _buildTabContent(context, ta, chats),
-              ),
+              _buildTabContent(context, ta, chats),
             ],
           ),
         ),
@@ -226,9 +196,9 @@ class _TaShowcasePageState extends State<TaShowcasePage>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: <Color>[
-                    cs.surface.withValues(alpha: AppAlpha.a35),
-                    cs.surface.withValues(alpha: AppAlpha.a0),
-                    cs.surface.withValues(alpha: AppAlpha.a85),
+                    cs.surface.withValues(alpha: 0.35),
+                    cs.surface.withValues(alpha: 0.0),
+                    cs.surface.withValues(alpha: 0.85),
                   ],
                   stops: const <double>[0.0, 0.45, 1.0],
                 ),
@@ -259,8 +229,8 @@ class _TaShowcasePageState extends State<TaShowcasePage>
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: <Color>[
-                cs.surface.withValues(alpha: AppAlpha.a0),
-                cs.surface.withValues(alpha: AppAlpha.a80),
+                cs.surface.withValues(alpha: 0.0),
+                cs.surface.withValues(alpha: 0.8),
               ],
               stops: const <double>[0.5, 1.0],
             ),
@@ -337,41 +307,52 @@ class _TaShowcasePageState extends State<TaShowcasePage>
     );
   }
 
-  // ---------- tabs（M3 secondary tabs）----------
+  // ---------- 长条 tab ----------
 
-  /// 「介绍 / 已有聊天」是同一对象的两个**平级**视图，不是两个目的地，
-  /// 所以该用 M3 的 tab（secondary tabs），而不是自绘胶囊 + GestureDetector
-  /// ——旧实现没有指示器、没有 tab 语义、选中态只靠一块底色（审计 3.1）。
-  ///
-  /// 指示器、选中态、读屏的「选项卡 / 已选中」语义、键盘左右切换都由
-  /// [TabBar] 自己提供；左对齐的短 tab 是 M3 secondary tabs 的标准形态。
   Widget _buildTabBar(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.sm,
-        AppSpacing.lg,
-        0,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Container(
+        height: 44,
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Row(
+          children: <Widget>[
+            _tabButton(context, 0, '介绍'),
+            _tabButton(context, 1, '已有聊天'),
+          ],
+        ),
       ),
-      child: TabBar.secondary(
-        controller: _tabController,
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        labelColor: cs.primary,
-        unselectedLabelColor: cs.onSurfaceVariant,
-        labelStyle: const TextStyle(
-          fontSize: AppFontSize.body,
-          fontWeight: AppWeight.medium,
+    );
+  }
+
+  Widget _tabButton(BuildContext context, int index, String label) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    final bool selected = _tab == index;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _tab = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          margin: const EdgeInsets.all(4),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? cs.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: FitText(
+            label,
+            style: TextStyle(
+              color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+              fontWeight: selected ? AppWeight.medium : AppWeight.regular,
+            ),
+          ),
         ),
-        unselectedLabelStyle: const TextStyle(
-          fontSize: AppFontSize.body,
-          fontWeight: AppWeight.regular,
-        ),
-        tabs: const <Widget>[
-          Tab(child: FitText('介绍')),
-          Tab(child: FitText('已有聊天')),
-        ],
       ),
     );
   }
@@ -399,9 +380,9 @@ class _TaShowcasePageState extends State<TaShowcasePage>
         );
       },
       child: KeyedSubtree(
-        key: ValueKey<int>(_tabController.index),
-        child: _tabController.index == 0
-            ? _buildIntro(ta)
+        key: ValueKey<int>(_tab),
+        child: _tab == 0
+            ? _buildIntro(context, ta)
             : _buildChats(context, chats),
       ),
     );
@@ -409,7 +390,7 @@ class _TaShowcasePageState extends State<TaShowcasePage>
 
   // ---------- 介绍 ----------
 
-  Widget _buildIntro(TA ta) {
+  Widget _buildIntro(BuildContext context, TA ta) {
     final ThemeData theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
@@ -430,24 +411,11 @@ class _TaShowcasePageState extends State<TaShowcasePage>
             ),
             const SizedBox(height: 18),
           ],
-          // gender 存的是 ID（沿用的中文值），显示走映射：将来出英文只改那一列。
-          if (TaGender.labelOf(ta.gender).isNotEmpty)
-            _kv(context, '性别', TaGender.labelOf(ta.gender)),
-          // 四个纯文本区块：描述在 spec 里，画法用 plainHeading
-          // （小标题 + 正文，与原来的 _section 逐像素一致）；空值自动不占位。
-          ...DetailSections.buildAll(
-            <DetailSectionSpec>[
-              DetailSectionSpec(id: 'intro', title: '简介', body: ta.intro),
-              DetailSectionSpec(id: 'persona', title: '人设', body: ta.persona),
-              DetailSectionSpec(id: 'opening', title: '开场白', body: ta.opening),
-              DetailSectionSpec(
-                id: 'authorNote',
-                title: '作者备注',
-                body: ta.authorNote ?? '',
-              ),
-            ],
-            style: DetailSectionStyle.plainHeading,
-          ),
+          if (ta.gender.trim().isNotEmpty) _kv(context, '性别', ta.gender),
+          _section(context, '简介', ta.intro),
+          _section(context, '人设', ta.persona),
+          _section(context, '开场白', ta.opening),
+          _section(context, '作者备注', ta.authorNote ?? ''),
           if (ta.dialogueStyle.isNotEmpty) ...<Widget>[
             FitText(
               '对话风格',
@@ -459,6 +427,34 @@ class _TaShowcasePageState extends State<TaShowcasePage>
             for (final DialogueTurn turn in ta.dialogueStyle.take(3))
               _dialogueSample(context, turn),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _section(BuildContext context, String title, String body) {
+    if (body.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final ThemeData theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          FitText(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          FitText(
+            body,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              height: AppLineHeight.body,
+            ),
+          ),
         ],
       ),
     );
@@ -624,8 +620,6 @@ class _TaShowcasePageState extends State<TaShowcasePage>
       groupPrompt: '',
       memberTaIds: <String>[ta.id],
       activeTaId: ta.id,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await widget.controller.upsertConversation(conversation);
     if (!context.mounted) {

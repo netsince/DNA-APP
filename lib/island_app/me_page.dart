@@ -1,10 +1,8 @@
-import '../widgets/memo_image.dart';
+import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/world_import_sink.dart';
 import 'package:dna/island_app/worlds_list_page.dart';
 import 'package:dna/island_app/auth_session.dart';
@@ -20,7 +18,7 @@ import 'package:dna/island_app/server_config.dart';
 import 'package:dna/island_app/teahouse_post_page.dart';
 import 'package:dna/island_app/widgets/teahouse_post_tile.dart';
 import 'package:dna/island_app/site_config.dart';
-import 'package:dna/theme/app_dimensions.dart';
+import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/tickets_page.dart';
 import 'package:dna/island_app/utils/external_link.dart';
 import 'package:dna/island_app/utils/time_format.dart';
@@ -28,12 +26,9 @@ import 'package:dna/island_app/widgets/async_action_button.dart';
 import 'package:dna/island_app/widgets/avatar.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
 import 'package:dna/island_app/widgets/responsive_card_grid.dart';
-import 'package:dna/widgets/refreshable.dart';
+import 'package:dna/island_app/widgets/refreshable.dart';
 import 'package:dna/island_app/widgets/state_views.dart';
 import 'package:dna/island_app/widgets/user_badge.dart';
-import 'package:dna/island_app/widgets/world_list_tile.dart';
-import 'package:dna/utils/error_display.dart';
-import 'package:dna/widgets/paged_controller.dart';
 import 'package:dna/island_app/world_detail_page.dart';
 import '../theme/tokens.dart';
 
@@ -74,25 +69,32 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final Widget fallback =
-        Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant);
+    Widget child;
     final a = avatar;
-    final int target =
-        (radius * 2 * MediaQuery.devicePixelRatioOf(context)).clamp(32, 256).round();
-    // data URL 与网络图都走同一个带缓存的 provider，并按其显示尺寸解码。
-    final ImageProvider? provider = a.isEmpty
-        ? null
-        : (a.startsWith('data:')
-            ? MemoImage.dataUrl(a, cacheWidth: target)
-            : MemoImage.network(ServerConfig.resolveUrl(a), cacheWidth: target));
-    final Widget child = provider == null
-        ? fallback
-        : Image(
-            image: provider,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => fallback,
-          );
+    if (a.isEmpty) {
+      child = Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant);
+    } else if (a.startsWith('data:')) {
+      final comma = a.indexOf(',');
+      final b64 = comma >= 0 ? a.substring(comma + 1) : a;
+      try {
+        final bytes = base64Decode(b64);
+        child = Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+      } catch (_) {
+        child = Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant);
+      }
+    } else {
+      child = Image.network(
+        ServerConfig.resolveUrl(a),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.person, size: radius, color: scheme.onSurfaceVariant),
+      );
+    }
     return CircleAvatar(
       radius: radius,
       backgroundColor: scheme.surfaceContainerHighest,
@@ -137,10 +139,7 @@ class _LoginViewState extends State<_LoginView> {
   }
 
   Future<void> _openRegister() async {
-    await confirmOpenBrowser(
-      context,
-      ServerConfig.resolveUrl('/auth/register'),
-    );
+    await confirmOpenBrowser(context, ServerConfig.resolveUrl('/auth/register'));
   }
 
   @override
@@ -149,7 +148,7 @@ class _LoginViewState extends State<_LoginView> {
     final scheme = Theme.of(context).colorScheme;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.xl),
+        padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Column(
@@ -161,17 +160,19 @@ class _LoginViewState extends State<_LoginView> {
               Text(
                 '登录 ${SiteConfig.instance.siteName}',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 6),
               Text(
                 '登录后可查看个人主页',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 28),
               TextField(
@@ -232,8 +233,10 @@ class _LoginViewState extends State<_LoginView> {
 }
 
 /// 个人主页加载回调（默认走 [ApiClient.getUserProfile]）。
-typedef ProfileLoader =
-    Future<Map<String, dynamic>> Function(String username, {int page});
+typedef ProfileLoader = Future<Map<String, dynamic>> Function(
+  String username, {
+  int page,
+});
 
 /// 关注/取关回调（返回是否「已关注」；默认走 [ApiClient.toggleFollow]）。
 typedef ProfileFollowToggler = Future<bool> Function(String username);
@@ -300,143 +303,39 @@ class ProfileView extends StatefulWidget {
 }
 
 class _ProfileViewState extends State<ProfileView> {
+  final List<Map<String, dynamic>> _cards = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> _comments = <Map<String, dynamic>>[];
   Map<String, dynamic>? _user;
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _page = 0;
   int _cardTotal = 0;
   int _followerCount = 0;
   int _followingCount = 0;
 
-  // 四个内容区（角色卡 / 评论区 / 茶馆 / 世界卡）的分页状态 —— 首屏加载中、
-  // 加载更多、没有更多、当前页、失败文案 —— 统一交给 [PagedController]
-  // （全项目共用一份状态机），本页只提供「怎么取一页」。
-  //
-  // 失败与「还没有内容」由控制器分开（审计 3.5）：只有**首屏请求失败且列表
-  // 为空**才置错误文案；列表非空时（翻页失败）不覆盖已加载内容，也不会退化
-  // 成「你没有发过东西」这种错误结论。
+  // 评论 tab 分页状态
+  bool _commentsLoading = false;
+  bool _commentsLoadingMore = false;
+  bool _commentsNoMore = false;
+  int _commentsPage = 0;
 
-  late final PagedController<Map<String, dynamic>> _cardsPaged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final data =
-              await (widget.profileLoader ?? ApiClient.instance.getUserProfile)(
-                widget.username,
-                page: page,
-              );
-          // 资料 / 统计与角色卡同源：同一次响应里顺手更新头卡数据。
-          final u = data['user'];
-          final cards = data['cards'];
-          if (u is Map) _user = u.map((k, v) => MapEntry(k.toString(), v));
-          _followerCount = (data['follower_count'] as num?)?.toInt() ?? 0;
-          _followingCount = (data['following_count'] as num?)?.toInt() ?? 0;
-          _isFollowing = data['is_following'] == true;
-          if (cards is Map) {
-            _cardTotal = ((cards['total'] as num?) ?? 0).toInt();
-          }
-          final items = (cards is Map && cards['items'] is List)
-              ? (cards['items'] as List)
-                    .whereType<Map>()
-                    .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          // 这个接口没有翻页标志：旧逻辑就是「返回空页 = 到底了」。
-          return PagedResult<Map<String, dynamic>>(
-            items: items,
-            hasMore: items.isNotEmpty,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '角色卡加载失败，请稍后重试',
-      );
+  // 茶馆 tab 分页状态
+  final List<Map<String, dynamic>> _teahouse = <Map<String, dynamic>>[];
+  bool _teahouseLoading = false;
+  bool _teahouseLoadingMore = false;
+  bool _teahouseNoMore = false;
+  int _teahousePage = 0;
 
-  late final PagedController<Map<String, dynamic>> _commentsPaged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final data =
-              await (widget.commentsLoader ??
-                  ApiClient.instance.getUserComments)(
-                widget.username,
-                page: page,
-              );
-          final rawItems = data['items'];
-          final items = rawItems is List
-              ? rawItems
-                    .whereType<Map>()
-                    .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          return PagedResult<Map<String, dynamic>>(
-            items: items,
-            hasMore: data['has_next'] == true,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '评论加载失败，请稍后重试',
-      );
-
-  late final PagedController<Map<String, dynamic>> _teahousePaged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final data =
-              await (widget.teahouseLoader ??
-                  ApiClient.instance.getUserTeahousePosts)(
-                widget.username,
-                page: page,
-              );
-          final rawItems = data['items'];
-          final items = rawItems is List
-              ? rawItems
-                    .whereType<Map>()
-                    .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          return PagedResult<Map<String, dynamic>>(
-            items: items,
-            hasMore: data['has_next'] == true,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '茶馆帖子加载失败，请稍后重试',
-      );
-
-  // 世界卡 tab 的分页状态。
+  // 世界卡 tab 分页状态
   //
   // 这一个**不在 initState 里预拉**：主页一进来就并发四个请求（资料/评论/
-  // 茶馆/世界卡）没必要，世界卡 tab 是最后才被看的。切过去时再拉
-  // （见 [_onWorldsTabActive]）。
-  late final PagedController<WorldCardSummary> _worldsPaged =
-      PagedController<WorldCardSummary>(
-        fetch: (int page) async {
-          final data =
-              await (widget.worldsLoader ?? ApiClient.instance.getUserWorlds)(
-                widget.username,
-                page: page,
-              );
-          final rawItems = data['items'];
-          final items = rawItems is List
-              ? rawItems
-                    .whereType<Map>()
-                    .map(
-                      (Map e) =>
-                          WorldCardSummary.fromJson(e.cast<String, dynamic>()),
-                    )
-                    .where((WorldCardSummary w) => w.id.isNotEmpty)
-                    .toList()
-              : <WorldCardSummary>[];
-          return PagedResult<WorldCardSummary>(
-            items: items,
-            hasMore: data['has_next'] == true,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '世界卡加载失败，请稍后重试',
-      );
+  // 茶馆/世界卡）没必要，世界卡 tab 是最后才被看的。切过去时再拉。
+  final List<WorldCardSummary> _worlds = <WorldCardSummary>[];
+  bool _worldsLoading = false;
+  bool _worldsLoadingMore = false;
+  bool _worldsNoMore = false;
+  int _worldsPage = 0;
 
   /// 当前登录用户是否已关注该主页用户（他人主页关注按钮的初始状态）。
   bool _isFollowing = false;
@@ -447,25 +346,177 @@ class _ProfileViewState extends State<ProfileView> {
   @override
   void initState() {
     super.initState();
-    _cardsPaged.refresh();
-    _commentsPaged.refresh();
-    _teahousePaged.refresh();
+    _loadProfile(reset: true);
+    _loadComments(reset: true);
+    _loadTeahouse(reset: true);
   }
 
-  @override
-  void dispose() {
-    _cardsPaged.dispose();
-    _commentsPaged.dispose();
-    _teahousePaged.dispose();
-    _worldsPaged.dispose();
-    super.dispose();
+  /// 用户评论分页加载（[reset] 为 true 时重拉第一页）。
+  Future<void> _loadComments({bool reset = false}) async {
+    if (_commentsLoadingMore || (!reset && _commentsNoMore)) return;
+    setState(() {
+      if (reset) _commentsLoading = true;
+      _commentsLoadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _commentsPage + 1;
+      final data = await (widget.commentsLoader ??
+          ApiClient.instance.getUserComments)(widget.username, page: page);
+      if (!mounted) return;
+      final rawItems = data['items'];
+      final items = rawItems is List
+          ? rawItems
+              .whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        if (reset) _comments.clear();
+        _comments.addAll(items);
+        _commentsPage = page;
+        _commentsNoMore = items.isEmpty || data['has_next'] != true;
+        _commentsLoading = false;
+        _commentsLoadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _commentsLoading = false;
+          _commentsLoadingMore = false;
+        });
+      }
+    }
+  }
+
+  /// 用户茶馆帖子分页加载（[reset] 为 true 时重拉第一页）。
+  Future<void> _loadTeahouse({bool reset = false}) async {
+    if (_teahouseLoadingMore || (!reset && _teahouseNoMore)) return;
+    setState(() {
+      if (reset) _teahouseLoading = true;
+      _teahouseLoadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _teahousePage + 1;
+      final data = await (widget.teahouseLoader ??
+          ApiClient.instance.getUserTeahousePosts)(widget.username, page: page);
+      if (!mounted) return;
+      final rawItems = data['items'];
+      final items = rawItems is List
+          ? rawItems
+              .whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        if (reset) _teahouse.clear();
+        _teahouse.addAll(items);
+        _teahousePage = page;
+        _teahouseNoMore = items.isEmpty || data['has_next'] != true;
+        _teahouseLoading = false;
+        _teahouseLoadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _teahouseLoading = false;
+          _teahouseLoadingMore = false;
+        });
+      }
+    }
+  }
+
+  /// 用户世界卡分页加载（[reset] 为 true 时重拉第一页）。
+  ///
+  /// 切到「世界」tab 时才第一次调用（见 [_onWorldsTabActive]）。
+  Future<void> _loadWorlds({bool reset = false}) async {
+    if (_worldsLoadingMore || (!reset && _worldsNoMore)) return;
+    setState(() {
+      if (reset) _worldsLoading = true;
+      _worldsLoadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _worldsPage + 1;
+      final data = await (widget.worldsLoader ??
+          ApiClient.instance.getUserWorlds)(widget.username, page: page);
+      if (!mounted) return;
+      final rawItems = data['items'];
+      final items = rawItems is List
+          ? rawItems
+              .whereType<Map>()
+              .map((Map e) =>
+                  WorldCardSummary.fromJson(e.cast<String, dynamic>()))
+              .where((WorldCardSummary w) => w.id.isNotEmpty)
+              .toList()
+          : <WorldCardSummary>[];
+      setState(() {
+        if (reset) _worlds.clear();
+        _worlds.addAll(items);
+        _worldsPage = page;
+        _worldsNoMore = items.isEmpty || data['has_next'] != true;
+        _worldsLoading = false;
+        _worldsLoadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _worldsLoading = false;
+          _worldsLoadingMore = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadProfile({bool reset = false}) async {
+    if (_loadingMore || (!reset && _noMore)) return;
+    setState(() {
+      if (reset) _loading = true;
+      _loadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _page + 1;
+      final data = await (widget.profileLoader ??
+          ApiClient.instance.getUserProfile)(widget.username, page: page);
+      if (!mounted) return;
+      final u = data['user'];
+      final cards = data['cards'];
+      final items = (cards is Map && cards['items'] is List)
+          ? (cards['items'] as List)
+              .whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        if (u is Map) _user = u.map((k, v) => MapEntry(k.toString(), v));
+        if (reset) _cards.clear();
+        _cards.addAll(items);
+        _page = page;
+        _followerCount = (data['follower_count'] as num?)?.toInt() ?? 0;
+        _followingCount = (data['following_count'] as num?)?.toInt() ?? 0;
+        _isFollowing = data['is_following'] == true;
+        if (cards is Map) {
+          _cardTotal = ((cards['total'] as num?) ?? 0).toInt();
+        }
+        if (items.isEmpty) _noMore = true;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+        });
+      }
+    }
   }
 
   void _openFollowList(bool followers) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            FollowListPage(username: widget.username, followers: followers),
+        builder: (_) => FollowListPage(
+          username: widget.username,
+          followers: followers,
+        ),
       ),
     );
   }
@@ -485,24 +536,28 @@ class _ProfileViewState extends State<ProfileView> {
   /// 关注 / 取消关注该主页用户（他人主页；未登录或关注自己时提示）。
   Future<void> _toggleFollow() async {
     if (!_loggedIn) {
-      showSnack(context, '请先登录后再关注');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先登录后再关注')),
+      );
       return;
     }
     setState(() => _followBusy = true);
     try {
       final following =
           await (widget.followToggler ?? ApiClient.instance.toggleFollow)(
-            widget.username,
-          );
+        widget.username,
+      );
       if (!mounted) return;
       setState(() {
         _isFollowing = following;
         final next = _followerCount + (following ? 1 : -1);
         _followerCount = next < 0 ? 0 : next;
       });
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        showSnack(context, '操作失败：${describeError(e)}');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('操作失败，请重试')),
+        );
       }
     } finally {
       if (mounted) setState(() => _followBusy = false);
@@ -513,33 +568,36 @@ class _ProfileViewState extends State<ProfileView> {
   Future<void> _copyProfileLink() async {
     final url = ServerConfig.resolveUrl('/user/${widget.username}');
     if (url.isEmpty) {
-      showSnack(context, '尚未配置服务器地址');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('尚未配置服务器地址')),
+      );
       return;
     }
-    final writer =
-        widget.clipboardWriter ??
+    final writer = widget.clipboardWriter ??
         (text) => Clipboard.setData(ClipboardData(text: text));
     await writer(url);
     if (mounted) {
-      showSnack(context, '已复制主页链接');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已复制主页链接')),
+      );
     }
   }
 
-  /// 下拉刷新：重新拉取个人资料、评论与茶馆的第一页。
+  /// 下拉刷新：重新拉取个人资料与评论第一页。
   Future<void> _refresh() async {
-    if (_cardsPaged.isLoading) return;
-    await Future.wait(<Future<void>>[
-      _cardsPaged.refresh(),
-      _commentsPaged.refresh(),
-      _teahousePaged.refresh(),
+    if (_loading) return;
+    await Future.wait([
+      _loadProfile(reset: true),
+      _loadComments(reset: true),
+      _loadTeahouse(reset: true),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final u = _user;
-    if (_cardsPaged.isLoading && u == null) {
-      return const LoadingState();
+    if (_loading && u == null) {
+      return const Center(child: CircularProgressIndicator());
     }
     // 主页式布局：身份头卡随内容上滚消失，TabBar 吸顶，内容占满剩余空间。
     return DefaultTabController(
@@ -581,9 +639,7 @@ class _ProfileViewState extends State<ProfileView> {
   Widget _buildHeader(BuildContext context, Map<String, dynamic>? u) {
     final scheme = Theme.of(context).colorScheme;
     final nickname = u != null ? (u['nickname'] ?? '').toString() : '';
-    final username = u != null
-        ? (u['username'] ?? '').toString()
-        : widget.username;
+    final username = u != null ? (u['username'] ?? '').toString() : widget.username;
     final uid = u != null ? (u['id'] ?? '').toString() : '';
     final verified = u != null && u['verified'] == true;
     final bio = u != null ? (u['bio'] ?? '').toString() : '';
@@ -615,18 +671,20 @@ class _ProfileViewState extends State<ProfileView> {
                       isSponsor: u != null && u['is_sponsor'] == true,
                       verified: verified,
                       badgeSize: 18,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       widget.isSelf
                           ? '@$username · UID $uid · 这是你'
                           : '@$username · UID $uid',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     if (verified) ...<Widget>[
                       const SizedBox(height: 6),
@@ -648,6 +706,7 @@ class _ProfileViewState extends State<ProfileView> {
                     enabled: !_followBusy,
                     onPressed: _toggleFollow,
                     style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
                       backgroundColor: _isFollowing
                           ? scheme.surfaceContainerHigh
                           : null,
@@ -683,30 +742,34 @@ class _ProfileViewState extends State<ProfileView> {
                   itemBuilder: (_) => <PopupMenuEntry<String>>[
                     const PopupMenuItem<String>(
                       value: 'edit',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[Icon(Icons.edit_outlined), AppSpacing.wMd, Text('编辑资料')],
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined),
+                        title: Text('编辑资料'),
                       ),
                     ),
                     const PopupMenuItem<String>(
                       value: 'tickets',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[Icon(Icons.support_agent), AppSpacing.wMd, Text('我的工单')],
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.support_agent),
+                        title: Text('我的工单'),
                       ),
                     ),
                     const PopupMenuItem<String>(
                       value: 'punishments',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[Icon(Icons.gavel_outlined), AppSpacing.wMd, Text('我的处罚')],
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.gavel_outlined),
+                        title: Text('我的处罚'),
                       ),
                     ),
                     const PopupMenuItem<String>(
                       value: 'logout',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[Icon(Icons.logout), AppSpacing.wMd, Text('退出登录')],
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.logout),
+                        title: Text('退出登录'),
                       ),
                     ),
                   ],
@@ -720,17 +783,15 @@ class _ProfileViewState extends State<ProfileView> {
             const SizedBox(height: 16),
             _buildSelfEntries(context),
           ],
-          if (bio.isNotEmpty ||
-              location.isNotEmpty ||
-              join.isNotEmpty) ...<Widget>[
+          if (bio.isNotEmpty || location.isNotEmpty || join.isNotEmpty) ...<Widget>[
             const Divider(height: 28),
             if (bio.isNotEmpty)
               Text(
                 bio,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurface,
-                  height: AppLineHeight.body,
-                ),
+                      color: scheme.onSurface,
+                      height: AppLineHeight.body,
+                    ),
               ),
             if (location.isNotEmpty || join.isNotEmpty)
               Padding(
@@ -755,14 +816,13 @@ class _ProfileViewState extends State<ProfileView> {
   /// 认证徽章：展示管理员授予的认证说明（如「官方」「知名创作者」），缺省「认证」。
   Widget _verifiedBadge(BuildContext context, Map<String, dynamic>? u) {
     final scheme = Theme.of(context).colorScheme;
-    final label = u != null
-        ? (u['verified_label'] ?? '').toString().trim()
-        : '';
+    final label =
+        u != null ? (u['verified_label'] ?? '').toString().trim() : '';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -771,10 +831,13 @@ class _ProfileViewState extends State<ProfileView> {
           const SizedBox(width: 4),
           Text(
             label.isEmpty ? '认证' : label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: scheme.onPrimaryContainer,
-              fontWeight: FontWeight.w500,
-            ),
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(
+                  color: scheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w500,
+                ),
           ),
         ],
       ),
@@ -784,7 +847,7 @@ class _ProfileViewState extends State<ProfileView> {
   /// 统计行：关注 / 粉丝 / 角色卡，点击可打开对应列表。
   Widget _buildStats(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (_cardsPaged.isLoading) {
+    if (_loading) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: List<Widget>.generate(3, (_) {
@@ -793,7 +856,7 @@ class _ProfileViewState extends State<ProfileView> {
             height: 34,
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(AppRadius.xs),
+              borderRadius: BorderRadius.circular(8),
             ),
           );
         }),
@@ -818,79 +881,111 @@ class _ProfileViewState extends State<ProfileView> {
       children: <Widget>[
         SizedBox(
           width: 76,
-          child: _entry(context, Icons.redeem_outlined, '我的点数', () {
-            Navigator.of(
-              context,
-            ).push(MaterialPageRoute<void>(builder: (_) => PointsPage()));
-          }),
-        ),
-        SizedBox(
-          width: 76,
-          child: _entry(context, Icons.badge_outlined, '我的角色卡', () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const MyCardsPage()),
-            );
-          }),
-        ),
-        SizedBox(
-          width: 76,
-          child: _entry(context, Icons.bookmark_outline, '我的收藏', () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => MyCollectionsPage(
-                  title: '我的收藏',
-                  loader: ApiClient.instance.getMyFavorites,
+          child: _entry(
+            context,
+            Icons.redeem_outlined,
+            '我的点数',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PointsPage(),
                 ),
-              ),
-            );
-          }),
+              );
+            },
+          ),
         ),
         SizedBox(
           width: 76,
-          child: _entry(context, Icons.favorite_outline, '我的点赞', () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => MyCollectionsPage(
-                  title: '我的点赞',
-                  loader: ApiClient.instance.getMyLikes,
-                ),
-              ),
-            );
-          }),
+          child: _entry(
+            context,
+            Icons.badge_outlined,
+            '我的角色卡',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const MyCardsPage()),
+              );
+            },
+          ),
         ),
         SizedBox(
           width: 76,
-          child: _entry(context, Icons.public_outlined, '我的世界', () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => WorldsListPage(
-                  title: '我的世界卡',
-                  emptyText: '你还没有发布过世界卡。',
-                  loader: (int page) =>
-                      ApiClient.instance.getMyWorlds(page: page),
-                  importSink: widget.importSink,
-                  // 自己的条目要能看出审核状态、要能撤回。
-                  manageable: true,
+          child: _entry(
+            context,
+            Icons.bookmark_outline,
+            '我的收藏',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MyCollectionsPage(
+                    title: '我的收藏',
+                    loader: ApiClient.instance.getMyFavorites,
+                  ),
                 ),
-              ),
-            );
-          }),
+              );
+            },
+          ),
         ),
         SizedBox(
           width: 76,
-          child: _entry(context, Icons.bookmark_outline, '世界收藏', () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => WorldsListPage(
-                  title: '我收藏的世界卡',
-                  emptyText: '还没有收藏任何世界卡。',
-                  loader: (int page) =>
-                      ApiClient.instance.getMyWorldFavorites(page: page),
-                  importSink: widget.importSink,
+          child: _entry(
+            context,
+            Icons.favorite_outline,
+            '我的点赞',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MyCollectionsPage(
+                    title: '我的点赞',
+                    loader: ApiClient.instance.getMyLikes,
+                  ),
                 ),
-              ),
-            );
-          }),
+              );
+            },
+          ),
+        ),
+        SizedBox(
+          width: 76,
+          child: _entry(
+            context,
+            Icons.public_outlined,
+            '我的世界',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorldsListPage(
+                    title: '我的世界卡',
+                    emptyText: '你还没有发布过世界卡。',
+                    loader: (int page) =>
+                        ApiClient.instance.getMyWorlds(page: page),
+                    importSink: widget.importSink,
+                    // 自己的条目要能看出审核状态、要能撤回。
+                    manageable: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        SizedBox(
+          width: 76,
+          child: _entry(
+            context,
+            Icons.bookmark_outline,
+            '世界收藏',
+            () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorldsListPage(
+                    title: '我收藏的世界卡',
+                    emptyText: '还没有收藏任何世界卡。',
+                    loader: (int page) =>
+                        ApiClient.instance.getMyWorldFavorites(page: page),
+                    importSink: widget.importSink,
+                  ),
+                ),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -917,9 +1012,10 @@ class _ProfileViewState extends State<ProfileView> {
               const SizedBox(height: 6),
               Text(
                 label,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -928,34 +1024,31 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
-  Widget _stat(
-    BuildContext context,
-    String label,
-    int value,
-    VoidCallback? onTap,
-  ) {
+  Widget _stat(BuildContext context, String label, int value, VoidCallback? onTap) {
     final scheme = Theme.of(context).colorScheme;
     final column = Column(
       children: <Widget>[
         Text(
           '$value',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );
     if (onTap == null) return column;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.xs),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: column,
@@ -972,26 +1065,26 @@ class _ProfileViewState extends State<ProfileView> {
         const SizedBox(width: 4),
         Text(
           text,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );
   }
 
   Widget _buildCardsTab(BuildContext context) {
-    final Widget? state = _tabState(
-      _cardsPaged,
-      emptyTitle: '角色卡',
-      emptyMessage: '还没有发布任何角色卡',
-    );
-    if (state != null) return state;
+    if (_loading && _cards.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_cards.isEmpty) {
+      return _emptyTab('角色卡', '还没有发布任何角色卡');
+    }
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - kLoadMoreThreshold) {
-          _cardsPaged.loadMore();
+        if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+          _loadProfile();
         }
         return false;
       },
@@ -999,14 +1092,14 @@ class _ProfileViewState extends State<ProfileView> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: <Widget>[
           SliverPadding(
-            padding: AppInsets.card,
+            padding: const EdgeInsets.all(16),
             sliver: ResponsiveCardGrid(
-              cards: _cardsPaged.items,
+              cards: _cards,
               minColumnWidth: 180,
               maxColumns: 5,
             ),
           ),
-          if (_cardsPaged.isLoadingMore)
+          if (_loadingMore)
             const SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
@@ -1019,51 +1112,13 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
-  /// 四个 tab 的三态接线：加载中 → 失败 → 空 → null（null 表示渲染内容）。
-  ///
-  /// 以前每个 tab 各写这三道守卫（4 × 3 段）。而且第一个 tab 的空态条件是
-  /// `items.isEmpty`、另外三个是 `items.isEmpty && !isLoading` —— 不一致，但
-  /// 后者里的 `!isLoading` 是多余的：第一道守卫已经拦掉「加载中且空」。
-  Widget? _tabState<T>(
-    PagedController<T> paged, {
-    required String emptyTitle,
-    required String emptyMessage,
-  }) {
-    if (paged.isLoading && paged.items.isEmpty) return const LoadingState();
-    if (paged.error != null && paged.items.isEmpty) {
-      return _errorTab(paged.error!, () => paged.refresh());
-    }
-    if (paged.items.isEmpty) return _emptyTab(emptyTitle, emptyMessage);
-    return null;
-  }
-
   Widget _emptyTab(String title, String message) {
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: <Widget>[
         SliverFillRemaining(
           hasScrollBody: false,
-          child: EmptyState(
-            icon: Icons.inbox_outlined,
-            title: title,
-            message: message,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 加载失败的 tab：与 [_emptyTab] **同构**（都可滚动，外层下拉刷新照旧），
-  /// 唯一区别是给了一条恢复路径 ——「重试」。
-  ///
-  /// 用共享的 [ErrorState] 而不是自拼图标+文字，保证与全站错误态一致。
-  Widget _errorTab(String message, VoidCallback onRetry) {
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: <Widget>[
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: ErrorState(message: message, onRetry: onRetry),
+          child: EmptyState(icon: Icons.inbox_outlined, title: title, message: message),
         ),
       ],
     );
@@ -1073,24 +1128,24 @@ class _ProfileViewState extends State<ProfileView> {
   /// 避免启动阶段登录态未就绪导致 401 后一直停留在「还没有发布茶馆帖子」。
   void _onTeahouseTabActive() {
     if (!mounted) return;
-    if (_teahousePaged.items.isEmpty && !_teahousePaged.isLoading) {
-      _teahousePaged.refresh();
+    if (_teahouse.isEmpty && !_teahouseLoading) {
+      _loadTeahouse(reset: true);
     }
   }
 
   /// 切到评论 tab 且当前是空态时自动重拉，同上避免启动 401 后残留空态。
   void _onCommentsTabActive() {
     if (!mounted) return;
-    if (_commentsPaged.items.isEmpty && !_commentsPaged.isLoading) {
-      _commentsPaged.refresh();
+    if (_comments.isEmpty && !_commentsLoading) {
+      _loadComments(reset: true);
     }
   }
 
   /// 切到「世界」tab 且当前是空态时自动重拉。
   void _onWorldsTabActive() {
     if (!mounted) return;
-    if (_worldsPaged.items.isEmpty && !_worldsPaged.isLoading) {
-      _worldsPaged.refresh();
+    if (_worlds.isEmpty && !_worldsLoading) {
+      _loadWorlds(reset: true);
     }
   }
 
@@ -1103,50 +1158,71 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Widget _buildWorldsContent(BuildContext context) {
-    final Widget? state = _tabState(
-      _worldsPaged,
-      emptyTitle: '世界',
-      emptyMessage: '还没有发布任何世界卡',
-    );
-    if (state != null) return state;
+    if (_worldsLoading && _worlds.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_worlds.isEmpty && !_worldsLoading) {
+      return _emptyTab('世界', '还没有发布任何世界卡');
+    }
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - kLoadMoreThreshold) {
-          _worldsPaged.loadMore();
+        if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+          _loadWorlds();
         }
         return false;
       },
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _worldsPaged.items.length +
-            (_worldsPaged.isLoadingMore ? 1 : 0),
+        itemCount: _worlds.length + (_worldsLoadingMore ? 1 : 0),
         separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
         itemBuilder: (context, index) {
-          if (index >= _worldsPaged.items.length) {
+          if (index >= _worlds.length) {
             return const Padding(
-              padding: AppInsets.card,
+              padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          return _worldTile(context, _worldsPaged.items[index]);
+          return _worldTile(context, _worlds[index]);
         },
       ),
     );
   }
 
-  /// 世界卡一行：与「搜索结果」共用同一个紧凑行组件（列表语境，扫读优先）。
-  ///
-  /// 元信息口径（词条 / 体积 / 复制 / 创建时间）+ 审核徽章都收在
-  /// [WorldListTile] 里，本页不再自己拼 ListTile（审计 3.3：世界卡曾有三种形态）。
+  /// 世界卡一行：名字 + 元信息（+ 自己主页上的审核状态）。
   Widget _worldTile(BuildContext context, WorldCardSummary w) {
-    return WorldListTile(
-      world: w,
-      // 审核状态只对自己的主页有意义。
-      showStatus: widget.isSelf,
-      extraMeta: w.createdAt == null
-          ? null
-          : formatRelativeTime(w.createdAt!.toIso8601String()),
+    final scheme = Theme.of(context).colorScheme;
+    final String meta = <String>[
+      if (w.entryCount > 0) '${w.entryCount} 词条',
+      if (w.sizeLabel.isNotEmpty) w.sizeLabel,
+      if (w.copyCount > 0) '复制 ${w.copyCount}',
+      if (w.createdAt != null)
+        formatRelativeTime(w.createdAt!.toIso8601String()),
+    ].join(' · ');
+    final String status = widget.isSelf ? w.statusLabel : '';
+    return ListTile(
+      title: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (w.summary.isNotEmpty)
+            Text(
+              w.summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: AppFontSize.caption, color: scheme.onSurfaceVariant),
+            ),
+          if (meta.isNotEmpty)
+            Text(
+              meta,
+              style: TextStyle(fontSize: AppFontSize.caption, color: scheme.outline),
+            ),
+          if (status.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: WorldStatusChip(summary: w),
+            ),
+        ],
+      ),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorldDetailPage(
@@ -1168,33 +1244,31 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Widget _buildTeahouseContent(BuildContext context) {
-    final Widget? state = _tabState(
-      _teahousePaged,
-      emptyTitle: '茶馆',
-      emptyMessage: '还没有发布茶馆帖子',
-    );
-    if (state != null) return state;
+    if (_teahouseLoading && _teahouse.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_teahouse.isEmpty && !_teahouseLoading) {
+      return _emptyTab('茶馆', '还没有发布茶馆帖子');
+    }
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - kLoadMoreThreshold) {
-          _teahousePaged.loadMore();
+        if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+          _loadTeahouse();
         }
         return false;
       },
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _teahousePaged.items.length +
-            (_teahousePaged.isLoadingMore ? 1 : 0),
+        itemCount: _teahouse.length + (_teahouseLoadingMore ? 1 : 0),
         separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
         itemBuilder: (context, index) {
-          if (index >= _teahousePaged.items.length) {
+          if (index >= _teahouse.length) {
             return const Padding(
-              padding: AppInsets.card,
+              padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          final raw = _teahousePaged.items[index];
+          final raw = _teahouse[index];
           final post = TeaPost.fromJson(raw);
           if (post.isDeleted) return const SizedBox.shrink();
           return TeahousePostTile(
@@ -1209,7 +1283,9 @@ class _ProfileViewState extends State<ProfileView> {
   /// 点击茶馆帖子：进入茶馆帖子详情页。
   void _openTeahousePost(int postId) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => TeahousePostPage(postId: postId)),
+      MaterialPageRoute<void>(
+        builder: (_) => TeahousePostPage(postId: postId),
+      ),
     );
   }
 
@@ -1222,34 +1298,35 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Widget _buildCommentsContent(BuildContext context) {
-    final Widget? state = _tabState(
-      _commentsPaged,
-      emptyTitle: '评论',
-      emptyMessage: '还没有发表评论',
-    );
-    if (state != null) return state;
+    if (_commentsLoading && _comments.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_comments.isEmpty && !_commentsLoading) {
+      return _emptyTab('评论', '还没有发表评论');
+    }
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - kLoadMoreThreshold) {
-          _commentsPaged.loadMore();
+        if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+          _loadComments();
         }
         return false;
       },
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _commentsPaged.items.length +
-            (_commentsPaged.isLoadingMore ? 1 : 0),
+        itemCount: _comments.length + (_commentsLoadingMore ? 1 : 0),
         separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
         itemBuilder: (context, index) {
-          if (index >= _commentsPaged.items.length) {
+          if (index >= _comments.length) {
             return const Padding(
-              padding: AppInsets.card,
+              padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          final c = _commentsPaged.items[index];
-          return _CommentTile(comment: c, onTap: () => _openCommentCard(c));
+          final c = _comments[index];
+          return _CommentTile(
+            comment: c,
+            onTap: () => _openCommentCard(c),
+          );
         },
       ),
     );
@@ -1283,7 +1360,7 @@ class _ProfileViewState extends State<ProfileView> {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const ProfileEditPage()),
     );
-    if (changed == true && mounted) _cardsPaged.refresh();
+    if (changed == true && mounted) _loadProfile(reset: true);
   }
 
   /// 点击评论项：进入对应角色卡详情，并定位到该条评论。
@@ -1295,8 +1372,10 @@ class _ProfileViewState extends State<ProfileView> {
       final commentId = rawId is int ? rawId : int.tryParse('$rawId');
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              CardDetailPage(cardId: cardId, focusCommentId: commentId),
+          builder: (_) => CardDetailPage(
+            cardId: cardId,
+            focusCommentId: commentId,
+          ),
         ),
       );
     }
@@ -1319,7 +1398,10 @@ class UserProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('@$username')),
+      appBar: AppBar(
+        title: Text('@$username'),
+        centerTitle: true,
+      ),
       body: ProfileView(username: username),
     );
   }
@@ -1343,49 +1425,58 @@ class FollowListPage extends StatefulWidget {
 }
 
 class _FollowListPageState extends State<FollowListPage> {
-  /// 关注 / 粉丝列表的分页状态（首屏 / 加载更多 / 没有更多 / 错误）统一交给
-  /// [PagedController]。
-  late final PagedController<Map<String, dynamic>> _paged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final data = widget.followers
-              ? await ApiClient.instance.getFollowers(
-                  widget.username,
-                  page: page,
-                )
-              : await ApiClient.instance.getFollowing(
-                  widget.username,
-                  page: page,
-                );
-          final items = data['items'];
-          final list = (items is List)
-              ? items
-                    .whereType<Map>()
-                    .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-                    .toList()
-              : <Map<String, dynamic>>[];
-          // 这个接口没有翻页标志：旧逻辑就是「返回空页 = 到底了」。
-          return PagedResult<Map<String, dynamic>>(
-            items: list,
-            hasMore: list.isNotEmpty,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '列表加载失败，请稍后重试',
-      );
+  final List<Map<String, dynamic>> _users = <Map<String, dynamic>>[];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  int _page = 0;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _paged.refresh();
+    _load();
   }
 
-  @override
-  void dispose() {
-    _paged.dispose();
-    super.dispose();
+  Future<void> _load({bool reset = false}) async {
+    if (_loadingMore || (!reset && _noMore)) return;
+    setState(() {
+      if (reset) _loading = true;
+      _loadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _page + 1;
+      final data = widget.followers
+          ? await ApiClient.instance.getFollowers(widget.username, page: page)
+          : await ApiClient.instance.getFollowing(widget.username, page: page);
+      if (!mounted) return;
+      final items = data['items'];
+      final list = (items is List)
+          ? items
+              .whereType<Map>()
+              .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        if (reset) {
+          _users.clear();
+          _error = null;
+        }
+        _users.addAll(list);
+        _page = page;
+        if (list.isEmpty) _noMore = true;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+          if (_users.isEmpty) _error = '$e';
+        });
+      }
+    }
   }
 
   void _openUser(String username) {
@@ -1399,44 +1490,46 @@ class _FollowListPageState extends State<FollowListPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.followers ? '粉丝' : '关注')),
+      appBar: AppBar(
+        title: Text(widget.followers ? '粉丝' : '关注'),
+        centerTitle: true,
+      ),
       body: _buildBody(context),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_paged.isLoading && _paged.items.isEmpty) {
-      return const LoadingState();
+    if (_loading && _users.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
     }
-    if (_paged.error != null && _paged.items.isEmpty) {
-      return ErrorState(
-        message: _paged.error!,
-        onRetry: () => _paged.refresh(),
+    if (_error != null && _users.isEmpty) {
+      return ErrorState(onRetry: () => _load(reset: true));
+    }
+    if (_users.isEmpty) {
+      return const EmptyState(
+        icon: Icons.people_outline,
+        title: '暂无数据',
       );
-    }
-    if (_paged.items.isEmpty) {
-      return const EmptyState(icon: Icons.people_outline, title: '暂无数据');
     }
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - kLoadMoreThreshold) {
-          _paged.loadMore();
+        if (n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
+          _load();
         }
         return false;
       },
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _paged.items.length + (_paged.isLoadingMore ? 1 : 0),
+        itemCount: _users.length + (_loadingMore ? 1 : 0),
         separatorBuilder: (_, _) => const Divider(height: 1, indent: 76),
         itemBuilder: (context, index) {
-          if (index >= _paged.items.length) {
+          if (index >= _users.length) {
             return const Padding(
-              padding: AppInsets.card,
+              padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          final u = _paged.items[index];
+          final u = _users[index];
           final username = (u['username'] ?? '').toString();
           return ListTile(
             leading: _Avatar(
@@ -1502,9 +1595,8 @@ class _CommentTile extends StatelessWidget {
     final avatar = author is Map ? (author['avatar'] ?? '').toString() : '';
     final content = (comment['content'] ?? '').toString();
     final replyTo = comment['reply_to'];
-    final replyName = replyTo is Map
-        ? (replyTo['author_name'] ?? '').toString()
-        : '';
+    final replyName =
+        replyTo is Map ? (replyTo['author_name'] ?? '').toString() : '';
     final card = comment['card'];
     final cardName = card is Map ? (card['name'] ?? '').toString() : '';
     final time = formatRelativeTime((comment['created_at'] ?? '').toString());
@@ -1513,11 +1605,8 @@ class _CommentTile extends StatelessWidget {
       leading: Avatar(avatar: avatar, radius: 18),
       title: replyName.isEmpty
           ? StickerText(content, maxLines: 3, overflow: TextOverflow.ellipsis)
-          : StickerText(
-              '回复 @$replyName：$content',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
+          : StickerText('回复 @$replyName：$content',
+              maxLines: 3, overflow: TextOverflow.ellipsis),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(
@@ -1528,19 +1617,13 @@ class _CommentTile extends StatelessWidget {
               child: Text(
                 cardName.isEmpty ? '未知卡片' : cardName,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: AppFontSize.caption,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: AppFontSize.caption, color: scheme.onSurfaceVariant),
               ),
             ),
             const SizedBox(width: 8),
             Text(
               time,
-              style: TextStyle(
-                fontSize: AppFontSize.caption,
-                color: scheme.outline,
-              ),
+              style: TextStyle(fontSize: AppFontSize.caption, color: scheme.outline),
             ),
           ],
         ),
@@ -1587,3 +1670,4 @@ class _ReloadOnActiveState extends State<_ReloadOnActive> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
+

@@ -1,6 +1,6 @@
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/server_config.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 /// 站点公开配置（来自 GET /api/v1/site-config），启动后加载一次并缓存。
 class SiteConfig extends ChangeNotifier {
@@ -57,12 +57,10 @@ class SiteConfig extends ChangeNotifier {
       heroSubtitle = hero['subtitle'] as String? ?? '';
       heroButtons = (hero['buttons'] as List? ?? [])
           .whereType<Map>()
-          .map(
-            (b) => {
-              'label': (b['label'] ?? '').toString(),
-              'url': (b['url'] ?? '').toString(),
-            },
-          )
+          .map((b) => {
+                'label': (b['label'] ?? '').toString(),
+                'url': (b['url'] ?? '').toString(),
+              })
           .toList();
 
       final agr = data['agreements'] as Map<String, dynamic>? ?? {};

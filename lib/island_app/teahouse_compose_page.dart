@@ -1,25 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/island_app/utils/attachment_intake.dart';
-import '../theme/tokens.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
-import 'package:dna/utils/error_display.dart';
 
 /// 发帖页：正文 + 可选单图 + 可选话题 + 可选关联角色卡。
 ///
 /// 通过 [presetCardId]/[presetCardName] 支持从卡片详情「引用到茶馆」直接带卡。
 class TeahouseComposePage extends StatefulWidget {
-  const TeahouseComposePage({
-    super.key,
-    this.presetCardId,
-    this.presetCardName,
-  });
+  const TeahouseComposePage({super.key, this.presetCardId, this.presetCardName});
 
   final String? presetCardId;
   final String? presetCardName;
@@ -33,12 +26,6 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
 
   final TextEditingController _contentController = TextEditingController();
   final TextEditingController _topicController = TextEditingController();
-
-  /// 正文聚焦用于「校验失败后把用户带回出错的那个字段」。
-  final FocusNode _contentFocus = FocusNode();
-
-  /// 正文字段的就地校验文案（审计 3.5：校验不能靠 snackbar）。
-  String? _contentError;
 
   XFile? _image;
   bool _pickingImage = false;
@@ -63,7 +50,6 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
   void dispose() {
     _contentController.dispose();
     _topicController.dispose();
-    _contentFocus.dispose();
     super.dispose();
   }
 
@@ -73,12 +59,19 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
     if (_pickingImage) return;
     setState(() => _pickingImage = true);
     try {
-      final picked = await pickImageFile(_picker);
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 82,
+      );
       if (!mounted) return;
       setState(() => _image = picked);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      showSnack(context, '选择图片失败：${describeError(e)}');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('选择图片失败')),
+      );
     } finally {
       if (mounted) setState(() => _pickingImage = false);
     }
@@ -94,9 +87,7 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
     final start = sel.isValid ? sel.start : value.length;
     final end = sel.isValid ? sel.end : value.length;
     controller.text = value.replaceRange(start, end, token);
-    controller.selection = TextSelection.collapsed(
-      offset: start + token.length,
-    );
+    controller.selection = TextSelection.collapsed(offset: start + token.length);
   }
 
   /// 读取选中图片为 base64 data URL（与后端约定的 multipart/JSON 数据格式）。
@@ -106,9 +97,28 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
     try {
       final bytes = await file.readAsBytes();
       // 后端要求 data URL（image/webp 或原格式）。此处按原格式内联，服务端会再压缩为 WebP。
-      return dataUrlFor(ext: extensionOfFileName(file.name), bytes: bytes);
+      final ext = file.name.contains('.')
+          ? file.name.split('.').last.toLowerCase()
+          : 'png';
+      final mime = _mimeOf(ext);
+      return 'data:$mime;base64,${base64Encode(bytes)}';
     } catch (_) {
       return null;
+    }
+  }
+
+  String _mimeOf(String ext) {
+    switch (ext) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
+      case 'png':
+      default:
+        return 'image/png';
     }
   }
 
@@ -136,14 +146,13 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
   Future<void> _submit() async {
     final content = _contentController.text.trim();
     if (content.isEmpty) {
-      // 就地报错并把焦点/视口带回该字段；一闪而过的 snackbar 会让人
-      // 不知道到底是哪一项没填（审计 3.5）。
-      setState(() => _contentError = '请填写正文再发布');
-      _contentFocus.requestFocus();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请输入正文内容')));
       return;
     }
     if (!_loggedIn) {
-      showSnack(context, '请先登录后再发帖');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先登录后再发帖')));
       return;
     }
     setState(() => _submitting = true);
@@ -157,11 +166,13 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
         topic: topic.isEmpty ? null : topic,
       );
       if (!mounted) return;
-      showSnack(context, '发布成功');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('发布成功')));
       Navigator.of(context).pop(id);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      showSnack(context, '发布失败：${describeError(e)}');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('发布失败，请重试')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -178,12 +189,15 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
             padding: const EdgeInsets.only(right: 8),
             child: _submitting
                 ? const Center(child: CircularProgressIndicator())
-                : FilledButton(onPressed: _submit, child: const Text('发布')),
+                : FilledButton(
+                    onPressed: _submit,
+                    child: const Text('发布'),
+                  ),
           ),
         ],
       ),
       body: ListView(
-        padding: AppInsets.card,
+        padding: const EdgeInsets.all(16),
         children: <Widget>[
           // 关联角色卡（可选）。
           if (_linkedCardId != null) ...<Widget>[
@@ -199,19 +213,11 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
           // 正文。
           TextField(
             controller: _contentController,
-            focusNode: _contentFocus,
             maxLines: 6,
             maxLength: _maxContentLen,
-            // 一开始打字就把错误撤掉：错误态跟着输入走，不该留到下次提交。
-            onChanged: (_) {
-              if (_contentError != null) {
-                setState(() => _contentError = null);
-              }
-            },
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               hintText: '说点什么…',
-              border: const OutlineInputBorder(),
-              errorText: _contentError,
+              border: OutlineInputBorder(),
             ),
           ),
           // 工具栏：表情包。
@@ -225,12 +231,11 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
           ),
           const SizedBox(height: 4),
           // 关联角色卡搜索。
-          Text(
-            '关联角色卡（可选）',
-            style: Theme.of(
-              context,
-            ).textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
-          ),
+          Text('关联角色卡（可选）',
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: scheme.onSurfaceVariant)),
           const SizedBox(height: 8),
           Row(
             children: <Widget>[
@@ -249,33 +254,21 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
           if (_searched && _linkedCardId == null) ...<Widget>[
             const SizedBox(height: 8),
             if (_cardResults.isEmpty)
-              Text(
-                '没有找到可关联的角色卡',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              )
+              const Text('没有找到可关联的角色卡', style: TextStyle(color: Colors.grey))
             else
-              ..._cardResults
-                  .take(8)
-                  .map(
-                    (c) => ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.badge_outlined),
-                      title: Text((c['name'] ?? '').toString()),
-                      subtitle: Text(
-                        (c['intro'] ?? '').toString(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: const Icon(Icons.add),
-                      onTap: () => setState(() {
-                        _linkedCardId = (c['id'] ?? '').toString();
-                        _linkedCardName = (c['name'] ?? '').toString();
-                        _cardResults = const <Map<String, dynamic>>[];
-                      }),
-                    ),
-                  ),
+              ..._cardResults.take(8).map((c) => ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.badge_outlined),
+                    title: Text((c['name'] ?? '').toString()),
+                    subtitle: Text((c['intro'] ?? '').toString(),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.add),
+                    onTap: () => setState(() {
+                      _linkedCardId = (c['id'] ?? '').toString();
+                      _linkedCardName = (c['name'] ?? '').toString();
+                      _cardResults = const <Map<String, dynamic>>[];
+                    }),
+                  )),
           ],
           const SizedBox(height: 16),
           // 话题。
@@ -292,12 +285,11 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
           // 配图（单图）。
           Row(
             children: <Widget>[
-              Text(
-                '配图（可选，单图）',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
+              Text('配图（可选，单图）',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(color: scheme.onSurfaceVariant)),
             ],
           ),
           const SizedBox(height: 8),
@@ -312,7 +304,7 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
               alignment: Alignment.topRight,
               children: <Widget>[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  borderRadius: BorderRadius.circular(12),
                   child: Image.file(
                     File(_image!.path),
                     height: 160,
@@ -322,7 +314,9 @@ class _TeahouseComposePageState extends State<TeahouseComposePage> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close, color: Colors.white),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                  ),
                   onPressed: () => setState(() => _image = null),
                 ),
               ],
@@ -347,8 +341,8 @@ class _LinkedCardChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer.withValues(alpha: AppAlpha.a40),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        color: scheme.primaryContainer.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

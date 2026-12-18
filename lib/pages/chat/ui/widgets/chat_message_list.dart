@@ -1,21 +1,21 @@
+import '../../../../widgets/entrance_fade.dart';
+import '../../../../widgets/glass_quality.dart';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 
 import '../../../../models/conversation.dart';
-import '../../../../models/message_attachment.dart';
-import '../../../../services/attachment_storage.dart';
-import '../../../../utils/ui_feedback.dart';
+import '../../../../services/cloud_tts_service.dart';
 import '../../../../services/tts/tts_player.dart';
 import '../../../../services/tts/tts_service.dart';
-import '../../../../utils/novel_text_spans.dart';
+import '../../../../utils/light_markdown.dart';
 import '../../../../utils/platform_capabilities.dart';
 import '../../chat_models.dart';
 import 'package:dna/widgets/fit_text.dart';
-
-import 'message_bubbles.dart';
+import '../../../../services/image_storage.dart';
 
 typedef ShowMessageMenu = void Function({
   required Offset position,
@@ -71,8 +71,7 @@ class ChatMessageList extends StatelessWidget {
     this.onRetryMessage,
     this.onCopyMessage,
     this.onContinueMessage,
-    this.streamErrors = const <String, String>{},
-    this.onRetryFailed,
+    this.onCycleVariant,
   });
 
   final Conversation conversation;
@@ -126,19 +125,11 @@ class ChatMessageList extends StatelessWidget {
   /// 点击「复制」回调。
   final void Function(String text)? onCopyMessage;
 
-
   /// 点击「继续说」回调（仅最近一条 AI 消息可用）。
   final VoidCallback? onContinueMessage;
 
-  /// 生成失败的消息 id → 失败原因。
-  ///
-  /// 失败态由聊天页的流处理器登记（见 chat_stream_handlers 的 _streamErrors），
-  /// 这里把它渲染成气泡下方的行内错误条：失败必须留在列表里可见，
-  /// 不能只靠一条 snackbar（审计 3.5）。
-  final Map<String, String> streamErrors;
-
-  /// 行内「重试」回调（复用现有的重说动作）。
-  final VoidCallback? onRetryFailed;
+  /// 左右滑切换多版本：delta = +1 下一版 / -1 上一版。
+  final void Function(ConversationMessage message, int delta)? onCycleVariant;
 
   @override
   Widget build(BuildContext context) {
@@ -149,146 +140,538 @@ class ChatMessageList extends StatelessWidget {
       itemCount: conversation.messages.length,
       itemBuilder: (BuildContext context, int index) {
         final ConversationMessage message = conversation.messages[index];
+        // 新到的消息（末尾三条）按序号错开入场；历史消息 0 延迟直接显示。
+        final int tail = conversation.messages.length - 3;
+        return EntranceFade(
+          key: ValueKey<String>('msg_${message.id}'),
+          tag: 'msg_${message.id}',
+          index: index >= tail ? index - tail : 0,
+          child: _buildRow(context, index),
+        );
+      },
+    );
+  }
+
+  Widget _buildRow(BuildContext context, int index) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    final ConversationMessage message = conversation.messages[index];
         messageKeys.putIfAbsent(message.id, () => GlobalKey(debugLabel: message.id));
         final GlobalKey? key = messageKeys[message.id];
 
-        if (message.kindEnum == MessageKind.summaryPrompt) {
-          return SummaryPromptBubble(
+        if (message.kind == 'summary_prompt') {
+          return Align(
             key: key,
-            message: message,
-            index: index,
-            summaryInProgress: summaryInProgress,
-            onStartSummary: onStartSummary,
-            onDismissSummary: onDismissSummary,
-            onShowMessageMenu: onShowMessageMenu,
+            alignment: Alignment.center,
+            child: GestureDetector(
+              onLongPressStart: (LongPressStartDetails details) {
+                onShowMessageMenu(
+                  position: details.globalPosition,
+                  message: message,
+                  index: index,
+                );
+              },
+              onSecondaryTapDown: (TapDownDetails details) {
+                onShowMessageMenu(
+                  position: details.globalPosition,
+                  message: message,
+                  index: index,
+                );
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                constraints: const BoxConstraints(maxWidth: 520),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHigh.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.auto_awesome, size: 18),
+                        SizedBox(width: 4),
+                        FitText('建议生成摘要'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: <Widget>[
+                        FilledButton.tonal(
+                          onPressed: summaryInProgress ? null : () => onStartSummary(message),
+                          child: const FitText('生成摘要'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => onDismissSummary(message.id),
+                          child: const FitText('忽略'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
 
-        if (message.kindEnum == MessageKind.summary) {
-          return SummaryBubble(
+        if (message.kind == 'summary') {
+          final ConversationSummary? summary = summaryById(message.summaryId);
+          final String raw = summary?.text.trim() ?? '';
+          final String preview =
+              raw.isEmpty ? '摘要为空' : (raw.length > 80 ? '${raw.substring(0, 80)}...' : raw);
+          return Align(
             key: key,
-            message: message,
-            index: index,
-            summaryById: summaryById,
-            onShowMessageMenu: onShowMessageMenu,
+            alignment: Alignment.center,
+            child: GestureDetector(
+              onLongPressStart: (LongPressStartDetails details) {
+                onShowMessageMenu(
+                  position: details.globalPosition,
+                  message: message,
+                  index: index,
+                );
+              },
+              onSecondaryTapDown: (TapDownDetails details) {
+                onShowMessageMenu(
+                  position: details.globalPosition,
+                  message: message,
+                  index: index,
+                );
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                constraints: const BoxConstraints(maxWidth: 520),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHigh.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.article_outlined, size: 18),
+                        SizedBox(width: 4),
+                        FitText('摘要已生成'),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    FitText(preview, style: textTheme.bodySmall),
+                    const SizedBox(height: 4),
+                    FitText(
+                      '长按/右键查看/删除',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         }
 
         final bool isUser = message.role == 'user';
         // 是否为最近一条 AI 消息：用于控制「重说/继续说」快捷按钮的显示。
         final bool isLastAssistant = !isUser &&
-            message.kindEnum == MessageKind.message &&
+            message.kind == 'message' &&
             index == conversation.messages.lastIndexWhere(
-              (ConversationMessage m) => m.kindEnum == MessageKind.message && m.role == 'assistant',
+              (ConversationMessage m) => m.kind == 'message' && m.role == 'assistant',
             );
         final Color bubbleColor = isUser ? userBubble : assistantBubble;
         final int charCount = message.text.runes.length;
         final int tokenCount = showTokenCounts ? tokenCountForMessage(message.id, message.text) : 0;
-        final String thoughtText = thoughtsByMessageId[message.id]?.text.trim() ?? '';
+        final String thoughtText =
+          (thoughtsByMessageId[message.id]?.text ?? message.thought ?? '').trim();
         final String? speakerName = (!isUser && showSpeakerLabels)
             ? taNameForId(message.speakerTaId)?.trim()
             : null;
 
-        // 气泡圆角用令牌（审计 4.4）：主体 AppRadius.lg（20），朝向头像那一角
-        // 收小到 AppRadius.xs（8）暗示说话方向 —— 以前手写 20/4。
-        final String? streamError = streamErrors[message.id];
+        // A 方案：主圆角 18、尾角 6（比原来的 20/4 更收，气泡不那么"胖"）。
+        final BorderRadius bubbleRadius = isUser
+            ? const BorderRadius.only(
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(6),
+              )
+            : const BorderRadius.only(
+                topLeft: Radius.circular(6),
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(18),
+              );
 
-        return ChatBubble(
-          key: key,
-          message: message,
-          index: index,
-          isUser: isUser,
-          isLastAssistant: isLastAssistant,
-          bubbleColor: bubbleColor,
-          charCount: charCount,
-          tokenCount: tokenCount,
-          thoughtText: thoughtText,
-          speakerName: speakerName,
-          searchQuery: searchQuery,
-          visibleThoughtMessageIds: visibleThoughtMessageIds,
-          showTokenCounts: showTokenCounts,
-          showMessageAvatar: showMessageAvatar,
-          showMessageCopy: showMessageCopy,
-          showMessageRetry: showMessageRetry,
-          showMessageContinue: showMessageContinue,
-          ttsEnabled: ttsEnabled,
-          ttsGlobalSeed: ttsGlobalSeed,
-          voiceSeedForTa: voiceSeedForTa,
-          ttsQuoteOnly: ttsQuoteOnly,
-          avatarForMessage: avatarForMessage,
-          streamError: streamError,
-          onShowMessageMenu: onShowMessageMenu,
-          onCopyMessage: onCopyMessage,
-          onRetryMessage: onRetryMessage,
-          onContinueMessage: onContinueMessage,
-          onRetryFailed: onRetryFailed,
+        final Widget bubble = GestureDetector(
+          onLongPressStart: (LongPressStartDetails details) {
+            onShowMessageMenu(
+              position: details.globalPosition,
+              message: message,
+              index: index,
+            );
+          },
+          onSecondaryTapDown: (TapDownDetails details) {
+            onShowMessageMenu(
+              position: details.globalPosition,
+              message: message,
+              index: index,
+            );
+          },
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            constraints: const BoxConstraints(maxWidth: 520),
+            decoration: BoxDecoration(
+              color: bubbleColor,
+              borderRadius: bubbleRadius,
+              // 玻璃描边：让气泡边缘有一点受光，和卡片/导航同一套语言。
+              border: Border.all(
+                color: isUser
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : AppSurfaces.glassBorderSoft,
+              ),
+              // 大而柔的投影（玻璃浮起来的层次），替代原来的硬阴影。
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.22),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (speakerName != null && speakerName.isNotEmpty) ...<Widget>[
+                  FitText(
+                    speakerName,
+                    contrastBackground: bubbleColor,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant.withValues(
+                        alpha: FitText.isLightBackground(
+                                bubbleColor, colorScheme.surface)
+                            ? 1.0
+                            : 0.75,
+                      ),
+                      fontWeight: AppWeight.medium,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                Text.rich(
+                  _buildHighlightedText(
+                    context,
+                    message.text,
+                    searchQuery,
+                    colorScheme.tertiaryContainer.withValues(alpha: 0.55),
+                    bubbleColor: bubbleColor,
+                  ),
+                ),
+                if (thoughtText.isNotEmpty && visibleThoughtMessageIds.contains(message.id)) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Icon(Icons.psychology_outlined, size: 14, color: colorScheme.primary),
+                            const SizedBox(width: 4),
+                            FitText(
+                              '思考内容',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.primary,
+                                fontWeight: AppWeight.medium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        FitText(
+                          thoughtText,
+                          style: textTheme.bodySmall?.copyWith(height: AppLineHeight.body),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (message.text.isNotEmpty && showTokenCounts) ...<Widget>[
+                  const SizedBox(height: 4),
+                  FitText(
+                    '字数 $charCount / Token $tokenCount',
+                    contrastBackground: bubbleColor,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: FitText.inkFor(
+                        bubbleColor,
+                        colorScheme.surface,
+                      ).withValues(alpha: 0.7),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         );
-      },
-    );
+
+        // 用户消息：右侧气泡，无操作按钮。
+        if (isUser) {
+          // RepaintBoundary：滚动时避免整条列表重绘（长会话里提升明显）。
+          return RepaintBoundary(
+            key: key,
+            child: Align(
+              alignment: Alignment.centerRight,
+            child: message.kind == 'image'
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      _ImageBubble(ref: message.text, timestamp: message.timestamp),
+                      if ((message.caption ?? '').trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 200),
+                          child: FitText(
+                            message.caption!.trim(),
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : bubble,
+            ),
+          );
+        }
+
+        // 多版本：包一层左右滑手势，并在气泡上方显示 ‹ 2/3 ›
+        final bool hasVariants = message.variantCount > 1;
+        final Widget bubbleWithVariants = hasVariants
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragEnd: (DragEndDetails details) {
+                  final double v = details.primaryVelocity ?? 0;
+                  if (v.abs() < 120) return;
+                  onCycleVariant?.call(message, v < 0 ? 1 : -1);
+                },
+                child: bubble,
+              )
+            : bubble;
+
+        // 对方消息：操作按钮合并为一排放在气泡外（不遮挡文字），头像在气泡左侧。
+        final bool actionable =
+            message.kind == 'message' && message.text.trim().isNotEmpty;
+        final ImageProvider? avatarProvider =
+            (actionable && showMessageAvatar && avatarForMessage != null)
+                ? avatarForMessage!(message.speakerTaId)
+                : null;
+
+        // 朗读按钮的显示条件：端侧 TTS 打开、云端直连可用（enabled/direct），
+        // 或者就是手机端——手机没有离线模型，云端直连是唯一出音路径，
+        // 一旦因为配置没读出来而把按钮藏掉，用户会以为「这版没有朗读」。
+        // 没配 Key 时点它会给提示，比直接看不见强。
+        final bool mobilePlatform =
+            defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS;
+        final List<Widget> actionButtons = <Widget>[];
+        if (actionable &&
+            (ttsEnabled ||
+                CloudTtsService.instance.enabled ||
+                CloudTtsService.instance.directMode ||
+                mobilePlatform)) {
+          actionButtons.add(
+            _MessagePlayButton(
+              text: message.text,
+              globalSeed: ttsGlobalSeed,
+              voiceSeedForTa: voiceSeedForTa,
+              speakerTaId: message.speakerTaId,
+              speakerName: taNameForId(message.speakerTaId)?.trim(),
+              quoteOnly: ttsQuoteOnly,
+            ),
+          );
+        }
+        if (actionable && showMessageCopy) {
+          actionButtons.add(
+            _MessageActionButton(
+              tooltip: '复制',
+              icon: Icons.copy_rounded,
+              onTap: onCopyMessage == null
+                  ? null
+                  : () => onCopyMessage!(message.text),
+            ),
+          );
+        }
+        if (actionable && showMessageRetry && isLastAssistant) {
+          actionButtons.add(
+            _MessageActionButton(
+              tooltip: '重说',
+              icon: Icons.refresh_rounded,
+              onTap: onRetryMessage,
+            ),
+          );
+        }
+        if (actionable && showMessageContinue && isLastAssistant) {
+          actionButtons.add(
+            _MessageActionButton(
+              tooltip: '继续说',
+              icon: Icons.play_arrow_rounded,
+              onTap: onContinueMessage,
+            ),
+          );
+        }
+
+        // 对方消息同样加 RepaintBoundary：滚动时不重绘整条。
+        return RepaintBoundary(
+          key: key,
+          child: Align(
+            alignment: Alignment.centerLeft,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // 头像列：关闭头像开关时整体移除，气泡自动回挪。
+              if (avatarProvider != null) ...<Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _MessageAvatarButton(avatar: avatarProvider),
+                ),
+              ],
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (actionButtons.isNotEmpty) ...<Widget>[
+                      // 操作按钮排（气泡外上方）：超宽时 Wrap 自动换行完整显示。
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.start,
+                        children: actionButtons,
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    if (hasVariants) ...<Widget>[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          InkWell(
+                            onTap: () => onCycleVariant?.call(message, -1),
+                            child: const Icon(Icons.chevron_left, size: 16),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: FitText(
+                              '${message.activeVariant + 1}/${message.variantCount}',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.outline,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => onCycleVariant?.call(message, 1),
+                            child: const Icon(Icons.chevron_right, size: 16),
+                          ),
+                          const SizedBox(width: 6),
+                          FitText(
+                            '左右滑切换',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.outline,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                    ],
+                    bubbleWithVariants,
+                  ],
+                ),
+              ),
+            ],
+          ),
+          ),
+        );
   }
 }
 
-/// 生成失败的行内错误条：气泡下方、紧跟该条回复。
-///
-/// 失败以前只弹一条 snackbar，气泡停在半截后看起来和"生成完了"一样
-/// （审计 3.5）。这里把原因与「重试」放在它所属的那条消息下面：
-/// - 原因常驻可见，不会随提示条消失；
-/// - 「重试」复用现有的重说动作（onRetryFailed），不另造一套重试逻辑；
-/// - liveRegion 让读屏在失败出现时主动播报一次。
-class _StreamErrorBanner extends StatelessWidget {
-  const _StreamErrorBanner({required this.message, this.onRetry});
 
-  final String message;
-  final VoidCallback? onRetry;
+/// 用户发出的图片消息：圆角缩略图 + 点击全屏查看。
+///
+/// `ref` 是 ImageStorage 的引用（IO 上是绝对路径，Web 上是逻辑文件名），
+/// 读取统一走 ImageStorage，保证两端行为一致。
+class _ImageBubble extends StatelessWidget {
+  const _ImageBubble({required this.ref, required this.timestamp});
+
+  final String ref;
+  final int timestamp;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: Container(
-        margin: const EdgeInsets.only(top: AppSpacing.xs),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.sm,
-          AppSpacing.sm,
+    return GestureDetector(
+      onTap: () => _open(context),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: FutureBuilder<Uint8List?>(
+          future: ImageStorage.instance.readBytes(ref),
+          builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+            final Uint8List? bytes = snap.data;
+            if (bytes == null) {
+              return Container(
+                width: 180,
+                height: 120,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                alignment: Alignment.center,
+                child: const Icon(Icons.image_outlined),
+              );
+            }
+            return Image.memory(
+              bytes,
+              width: 200,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            );
+          },
         ),
-        constraints: const BoxConstraints(maxWidth: AppSize.contentMaxWidth),
-        decoration: BoxDecoration(
-          color: cs.errorContainer,
-          borderRadius: AppRadius.smAll,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Icon(
-              Icons.error_outline,
-              size: AppSize.iconInline,
-              color: cs.onErrorContainer,
-            ),
-            AppSpacing.wSm,
-            Expanded(
-              child: FitText(
-                message,
-                style: TextStyle(
-                  fontSize: AppFontSize.caption,
-                  height: AppLineHeight.body,
-                  color: cs.onErrorContainer,
-                ),
-              ),
-            ),
-            if (onRetry != null)
-              TextButton(
-                onPressed: onRetry,
-                style: TextButton.styleFrom(
-                  foregroundColor: cs.onErrorContainer,
-                  minimumSize: const Size(AppSize.touchTarget, AppSize.touchTarget),
-                ),
-                child: const FitText('重试'),
-              ),
-          ],
+      ),
+    );
+  }
+
+  void _open(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(12),
+        child: GestureDetector(
+          onTap: () => Navigator.of(dialogContext).pop(),
+          child: FutureBuilder<Uint8List?>(
+            future: ImageStorage.instance.readBytes(ref),
+            builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+              final Uint8List? bytes = snap.data;
+              if (bytes == null) {
+                return const SizedBox.shrink();
+              }
+              return InteractiveViewer(
+                maxScale: 4,
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -305,40 +688,29 @@ class _MessageAvatarButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     return Material(
-      color: cs.primaryContainer.withValues(alpha: AppAlpha.a92),
-      shape: const CircleBorder(),
-      elevation: 2,
+      // 头像底座同样走玻璃语言：半透明白 + 细描边，替代原来的 primaryContainer 实心圆。
+      color: AppSurfaces.glassFillStrong,
+      shape: CircleBorder(
+        side: BorderSide(color: AppSurfaces.glassBorderSoft),
+      ),
+      elevation: 0,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 26,
         height: 26,
         child: avatar == null
-            ? Icon(Icons.person, size: 16, color: cs.onPrimaryContainer)
-            // 解码尺寸已由 ChatStateMixin 统一限制（按整屏最长边），
-            // 这里不再二次包装 ResizeImage —— 套两层会让缓存的 key 与解码路径
-            // 都变得难以预期，之前就是这样把气泡头像弄成了破图。
+            ? Icon(Icons.person, size: 16, color: cs.onSurfaceVariant)
             : Image(
-                image: avatar!,
+                // 头像显示只有 26pt，限制解码尺寸，避免大图占内存/显存。
+                image: ResizeImage(avatar!, width: 64, height: 64),
                 fit: BoxFit.cover,
-                // 加载失败时退回占位图标，不要留一个破图框。
-                errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
-                    Icon(Icons.person, size: 16, color: cs.onPrimaryContainer),
               ),
       ),
     );
   }
 }
 
-/// 对方气泡外的轻量操作按钮（朗读/复制/重说/继续说）。
-///
-/// 命中区按 [AppSize.touchTarget]（48dp）给：以前是 26×26 的自绘圆钮，
-/// 视觉尺寸被当成了命中尺寸（审计 4.3「触摸目标 < 48dp」）。这里换成
-/// 气泡外那排的**密集控件**：26dp 视觉圆、15dp 图标。
-///
-/// 刻意不套 48dp —— 48 是「命中盒」不是「视觉尺寸」，而这里一行要排 3-4 颗、
-/// 行高由这一行决定。硬抬到 48 会让圆面积涨 240%、气泡被撑高（已回滚一次，
-/// 见 docs/REGRESSION_AUDIT.md 与 DESIGN_SPEC 的「密集控件例外」）。
-/// tooltip 兼作读屏语义标签（「复制」「重说」「继续说」）。
+/// 对方气泡右上角的轻量操作按钮（重说/复制/继续说）。
 class _MessageActionButton extends StatelessWidget {
   const _MessageActionButton({
     required this.tooltip,
@@ -354,7 +726,7 @@ class _MessageActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget child = Material(
-      color: cs.secondaryContainer.withValues(alpha: AppAlpha.a85),
+      color: cs.secondaryContainer.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
       shape: const CircleBorder(),
       elevation: 1,
       child: InkWell(
@@ -379,11 +751,12 @@ class _MessageActionButton extends StatelessWidget {
 /// 点击 → 合成（显示百分比）→ 自动播放；合成结果经 TtsAudioCache 去重，
 /// 已合成过的内容再次点击会命中缓存直接重播。
 class _MessagePlayButton extends StatefulWidget {
-  _MessagePlayButton({
+    _MessagePlayButton({
     required this.text,
     this.globalSeed,
     this.voiceSeedForTa,
     this.speakerTaId,
+    this.speakerName,
     this.quoteOnly = true,
   }) : super(key: Key('tts_play_$speakerTaId'));
 
@@ -391,6 +764,9 @@ class _MessagePlayButton extends StatefulWidget {
   final int? globalSeed;
   final VoiceSeedForTa? voiceSeedForTa;
   final String? speakerTaId;
+
+  /// 角色名：云端直连模式按名字查「角色音色」（桌面端同理，按名字存）。
+  final String? speakerName;
   final bool quoteOnly;
 
   @override
@@ -434,6 +810,42 @@ class _MessagePlayButtonState extends State<_MessagePlayButton> {
     });
     // 让进度先渲染一帧（引擎同步推理在后台 isolate，不阻塞 UI）
     await Future<void>.delayed(const Duration(milliseconds: 60));
+    // 云端语音合成优先：桌面端交给本机 dna-bridge，手机端直连厂商 API。
+    if (CloudTtsService.instance.enabled ||
+        CloudTtsService.instance.directMode) {
+      try {
+        // 播放交给本机 bridge：audioplayers 在这套构建里播 mp3 会崩进程
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _playing = true;
+            _status = '朗读中…';
+          });
+        }
+        final CloudTtsClip clip = await CloudTtsService.instance.speakAndPlay(
+          widget.text,
+          characterId: widget.speakerTaId,
+          characterName: widget.speakerName,
+        );
+        if (!mounted) return;
+        setState(() {
+          _playing = false;
+          _status = '';
+        });
+        debugPrint('cloud tts played ${clip.seconds}s ${clip.voice}');
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _playing = false;
+          _status = '';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: FitText('云端语音合成失败：$e')),
+        );
+      }
+      return;
+    }
     // 点击时重新读取最新角色 seed：角色的 voiceSeed 是异步加载的，
     // build 时可能还是 null（退回 globalSeed），导致两次点击缓存 key 不同、
     // 重复合成。这里直接取当前最新值，保证这一次合成用的 key 与后续一致。
@@ -469,11 +881,14 @@ class _MessagePlayButtonState extends State<_MessagePlayButton> {
         _playing = false;
         _status = '';
       });
-      showSnack(context, '语音合成失败：$e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: FitText('语音合成失败：$e')),
+      );
     }
   }
 
   Future<void> _stop() async {
+    await CloudTtsService.instance.stopPlayback();
     await TtsPlayer.instance.stop();
     if (!mounted) return;
     setState(() {
@@ -495,17 +910,14 @@ class _MessagePlayButtonState extends State<_MessagePlayButton> {
     final VoidCallback? onTap = ttsDisabled
         ? null
         : (_busy ? null : (_playing ? _stop : _play));
-    // 命中区同样按 48dp 给：朗读球以前也是 26×26 的自绘圆钮（审计 4.3）。
-    // 同样是密集控件（26dp 圆，和动作排同高）；tooltip 兼作读屏标签
-    // （「朗读／停止朗读／合成中／当前平台不可用」）。
     return Tooltip(
       message: message,
       child: Material(
         color: ttsDisabled
             ? cs.surfaceContainerHighest
-            : cs.primaryContainer.withValues(alpha: AppAlpha.a92),
+            : cs.primaryContainer.withValues(alpha: GlassQualityStore.instance.alphaOf(0.62)),
         shape: const CircleBorder(),
-        elevation: 1,
+        elevation: ttsDisabled ? 0 : 2,
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
@@ -539,385 +951,210 @@ class _MessagePlayButtonState extends State<_MessagePlayButton> {
   }
 }
 
+TextSpan _buildHighlightedText(
+  BuildContext context,
+  String text,
+  String query,
+  Color highlightColor, {
+  Color? bubbleColor,
+}) {
+  final ColorScheme colorScheme = Theme.of(context).colorScheme;
 
-/// 气泡里的附件列表：一行一个，图标 + 名字 + 大小。
-///
-/// 图片额外给一个缩略图（点开看大图）；文本类只列名字（内容已经进了上下文，
-/// 在气泡里再铺一遍反而吵）。
-class _MessageAttachments extends StatelessWidget {
-  const _MessageAttachments({
-    required this.attachments,
-    required this.bubbleColor,
-  });
+  final bool isLightBg = bubbleColor != null
+      ? FitText.isLightBackground(bubbleColor, colorScheme.surface)
+      : Theme.of(context).brightness == Brightness.light;
 
-  final List<MessageAttachment> attachments;
-  final Color bubbleColor;
+  // 气泡底色来自角色卡取色,可能非常亮(甚至接近纯白),也可能很深。
+  // 之前正文写死 colorScheme.onSurface:深色模式 + 亮色气泡就是
+  // 「白底白字」,浅色模式 + 深色气泡则是「黑底黑字」,两种情况都
+  // 看不清。这里按气泡明暗取墨色(半透明气泡先与页面底色合成),
+  // 保证正文、旁白、括号注释三个层次都能反色。
+  final Color ink = FitText.inkFor(
+    bubbleColor ?? colorScheme.surface,
+    colorScheme.surface,
+  );
 
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme cs = theme.colorScheme;
-    final Color ink = FitText.inkFor(bubbleColor, cs.surface);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        for (final MessageAttachment a in attachments)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: InkWell(
-              borderRadius: AppRadius.xsAll,
-              onTap: a.isImage ? () => _openImage(context, a) : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: AppRadius.xsAll,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      a.isImage
-                          ? Icons.image_outlined
-                          : (a.isText
-                              ? Icons.description_outlined
-                              : Icons.attach_file_rounded),
-                      size: 15,
-                      color: ink.withValues(alpha: AppAlpha.a72),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: FitText(
-                        a.name,
-                        style: theme.textTheme.bodySmall?.copyWith(color: ink),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FitText(
-                      a.sizeLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: ink.withValues(alpha: AppAlpha.muted),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+  // base 是所有派生样式的源头(代码块、搜索高亮、根 span 都从它
+  // copyWith)。**必须在这里就带上墨色**:否则那些没有显式指定颜色
+  // 的片段会继承主题色 —— 亮色气泡 + 深色主题时就是「白字配白底」。
+  final TextStyle base = DefaultTextStyle.of(context).style.copyWith(
+    height: AppLineHeight.body,
+    color: ink,
+  );
+
+  final Color dialogueColor = ink;
+
+  final Color narrationColor = ink.withValues(
+    alpha: isLightBg ? 0.88 : 0.82,
+  );
+
+  final Color parenColor = ink.withValues(alpha: isLightBg ? 0.72 : 0.65);
+
+  final TextStyle dialogueStyle = base.copyWith(
+    fontWeight: AppWeight.medium,
+    color: dialogueColor,
+  );
+
+  final TextStyle narrationStyle = base.copyWith(
+    fontWeight: FontWeight.normal,
+    color: narrationColor,
+  );
+
+  final TextStyle parenStyle = base.copyWith(
+    fontWeight: FontWeight.normal,
+    color: parenColor,
+  );
+
+  // 检查是否为括号（中英文）
+  bool isOpeningBracket(String char) => char == '(' || char == '（';
+  bool isClosingBracket(String char) => char == ')' || char == '）';
+
+  // 检查是否为对话引号开始/结束
+  bool isOpeningQuote(String char) => char == '“' || char == '「' || char == '『' || char == '"';
+  bool isClosingQuote(String char, String openChar) {
+    if (openChar == '“') return char == '”';
+    if (openChar == '「') return char == '」';
+    if (openChar == '『') return char == '』';
+    if (openChar == '"') return char == '"';
+    return false;
   }
 
-  Future<void> _openImage(BuildContext context, MessageAttachment a) async {
-    final Uint8List? bytes = await AttachmentStore.instance.read(a.ref);
-    if (!context.mounted) return;
-    if (bytes == null) {
-      showSnack(context, '附件已不在本机（可能被清理或来自其他设备）');
-      return;
+  // 构建括号片段（支持中英文括号）
+  List<InlineSpan> buildParenthesisSpans(String input, TextStyle normalStyle, TextStyle pStyle) {
+    final List<InlineSpan> spans = <InlineSpan>[];
+    int i = 0;
+    while (i < input.length) {
+      int openIndex = -1;
+      for (int j = i; j < input.length; j++) {
+        if (isOpeningBracket(input[j])) {
+          openIndex = j;
+          break;
+        }
+      }
+
+      if (openIndex == -1) {
+        spans.add(TextSpan(text: input.substring(i), style: normalStyle));
+        break;
+      }
+
+      if (openIndex > i) {
+        spans.add(TextSpan(text: input.substring(i, openIndex), style: normalStyle));
+      }
+
+      int closeIndex = openIndex + 1;
+      int depth = 1;
+      while (closeIndex < input.length && depth > 0) {
+        if (isOpeningBracket(input[closeIndex])) {
+          depth++;
+        } else if (isClosingBracket(input[closeIndex])) {
+          depth--;
+        }
+        closeIndex++;
+      }
+
+      if (depth == 0) {
+        spans.add(TextSpan(text: input.substring(openIndex, closeIndex), style: pStyle));
+        i = closeIndex;
+      } else {
+        spans.add(TextSpan(text: input.substring(openIndex), style: normalStyle));
+        break;
+      }
     }
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => Dialog(
-        child: InteractiveViewer(
-          child: Image.memory(bytes, fit: BoxFit.contain),
+    return spans;
+  }
+
+  // 对一段纯文本应用「小说化引号分级」+「括号弱化」
+  List<InlineSpan> buildNovelizedSpans(String input, TextStyle defaultStyle) {
+    final List<InlineSpan> spans = <InlineSpan>[];
+    int i = 0;
+    while (i < input.length) {
+      int quoteStart = -1;
+      String openQuote = '';
+      for (int j = i; j < input.length; j++) {
+        if (isOpeningQuote(input[j])) {
+          quoteStart = j;
+          openQuote = input[j];
+          break;
+        }
+      }
+
+      if (quoteStart == -1) {
+        // 剩余全部为旁白/叙述
+        spans.addAll(buildParenthesisSpans(input.substring(i), narrationStyle, parenStyle));
+        break;
+      }
+
+      if (quoteStart > i) {
+        // 引号前为旁白/叙述
+        spans.addAll(buildParenthesisSpans(input.substring(i, quoteStart), narrationStyle, parenStyle));
+      }
+
+      int quoteEnd = quoteStart + 1;
+      while (quoteEnd < input.length) {
+        if (isClosingQuote(input[quoteEnd], openQuote)) {
+          quoteEnd++;
+          break;
+        }
+        quoteEnd++;
+      }
+
+      final String quoteSegment = input.substring(quoteStart, quoteEnd);
+      spans.addAll(buildParenthesisSpans(quoteSegment, dialogueStyle, parenStyle));
+      i = quoteEnd;
+    }
+    return spans;
+  }
+
+  // 对一段文本应用「搜索高亮」
+  List<InlineSpan> buildPlainSpans(String input, TextStyle style) {
+    if (query.isEmpty) {
+      return buildNovelizedSpans(input, style);
+    }
+    final String lowerText = input.toLowerCase();
+    final String lowerQuery = query.toLowerCase();
+    int start = 0;
+    final List<InlineSpan> spans = <InlineSpan>[];
+    while (true) {
+      final int index = lowerText.indexOf(lowerQuery, start);
+      if (index == -1) {
+        spans.addAll(buildNovelizedSpans(input.substring(start), style));
+        break;
+      }
+      if (index > start) {
+        spans.addAll(buildNovelizedSpans(input.substring(start, index), style));
+      }
+      spans.add(
+        TextSpan(
+          text: input.substring(index, index + query.length),
+          style: style.copyWith(
+            backgroundColor: highlightColor,
+            fontWeight: AppWeight.medium,
+          ),
         ),
-      ),
-    );
+      );
+      start = index + query.length;
+    }
+    return spans;
   }
-}
 
-/// 普通消息气泡（用户 / 对方两种朝向）。
-///
-/// 从 itemBuilder 里整段搬出来：那个闭包原本三百多行，现在只剩
-/// 「算好 7 个派生值 → 派发给气泡」。所有开关与回调都由列表传入，
-/// 气泡本身不读 controller，因此可以单独 pump（golden 测试就是这么用的）。
-class ChatBubble extends StatelessWidget {
-  const ChatBubble({
-    super.key,
-    required this.message,
-    required this.index,
-    required this.isUser,
-    required this.isLastAssistant,
-    required this.bubbleColor,
-    required this.charCount,
-    required this.tokenCount,
-    required this.thoughtText,
-    required this.speakerName,
-    required this.searchQuery,
-    required this.visibleThoughtMessageIds,
-    required this.showTokenCounts,
-    required this.showMessageAvatar,
-    required this.showMessageCopy,
-    required this.showMessageRetry,
-    required this.showMessageContinue,
-    required this.ttsEnabled,
-    required this.ttsGlobalSeed,
-    required this.voiceSeedForTa,
-    required this.ttsQuoteOnly,
-    required this.avatarForMessage,
-    required this.streamError,
-    required this.onShowMessageMenu,
-    required this.onCopyMessage,
-    required this.onRetryMessage,
-    required this.onContinueMessage,
-    required this.onRetryFailed,
-  });
+  final TextStyle codeStyle = base.copyWith(
+    fontFamily: 'monospace',
+    backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+    fontSize: (base.fontSize ?? 14) * 0.92,
+  );
 
-  final ConversationMessage message;
-  final int index;
-  final bool isUser;
-  final bool isLastAssistant;
-  final Color bubbleColor;
-  final int charCount;
-  final int tokenCount;
-  final String thoughtText;
-  final String? speakerName;
-  final String searchQuery;
-  final Set<String> visibleThoughtMessageIds;
-  final bool showTokenCounts;
-  final bool showMessageAvatar;
-  final bool showMessageCopy;
-  final bool showMessageRetry;
-  final bool showMessageContinue;
-  final bool ttsEnabled;
-  final int? ttsGlobalSeed;
-  final VoiceSeedForTa? voiceSeedForTa;
-  final bool ttsQuoteOnly;
-  final AvatarForTa? avatarForMessage;
-  final String? streamError;
-  final ShowMessageMenu onShowMessageMenu;
-  final void Function(String text)? onCopyMessage;
-  final VoidCallback? onRetryMessage;
-  final VoidCallback? onContinueMessage;
-  final VoidCallback? onRetryFailed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
-    final TextTheme textTheme = Theme.of(context).textTheme;
-    // 公开字段不能类型提升，取别名给 null 检查用。
-    final String? speaker = speakerName;
-    final String? errorText = streamError;
-            final BorderRadius bubbleRadius = isUser
-                ? const BorderRadius.only(
-                    topLeft: Radius.circular(AppRadius.lg),
-                    topRight: Radius.circular(AppRadius.lg),
-                    bottomLeft: Radius.circular(AppRadius.lg),
-                    bottomRight: Radius.circular(AppRadius.xxs),
-                  )
-                : const BorderRadius.only(
-                    topLeft: Radius.circular(AppRadius.xxs),
-                    topRight: Radius.circular(AppRadius.lg),
-                    bottomLeft: Radius.circular(AppRadius.lg),
-                    bottomRight: Radius.circular(AppRadius.lg),
-                  );
-
-            final Widget bubble = GestureDetector(
-              onLongPressStart: (LongPressStartDetails details) =>
-                  onShowMessageMenu(position: details.globalPosition, message: message, index: index),
-              onSecondaryTapDown: (TapDownDetails details) =>
-                  onShowMessageMenu(position: details.globalPosition, message: message, index: index),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                constraints: const BoxConstraints(maxWidth: AppSize.contentMaxWidth),
-                decoration: BoxDecoration(
-                  color: bubbleColor,
-                  borderRadius: bubbleRadius,
-                  // 阴影走全局唯一来源，不再手写 Colors.black。
-                  boxShadow: AppShadows.soft,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (speaker != null && speaker.isNotEmpty) ...<Widget>[
-                      FitText(
-                        speaker,
-                        contrastBackground: bubbleColor,
-                        style: textTheme.labelSmall?.copyWith(
-                          // 发言者名也跟着气泡反色：原来写死 onSurfaceVariant，
-                          // 深色气泡上就是"黑底黑字"。
-                          color: FitText.inkFor(bubbleColor, colorScheme.surface)
-                              .withValues(
-                                alpha: FitText.isLightBackground(
-                                        bubbleColor, colorScheme.surface)
-                                    ? 0.85
-                                    : 0.8,
-                              ),
-                          fontWeight: AppWeight.medium,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                    ],
-                    if (message.attachments.isNotEmpty) ...<Widget>[
-                      _MessageAttachments(
-                        attachments: message.attachments,
-                        bubbleColor: bubbleColor,
-                      ),
-                      if (message.text.trim().isNotEmpty) const SizedBox(height: 6),
-                    ],
-                    Text.rich(
-                      buildMessageTextSpan(
-                        context,
-                        message.text,
-                        searchQuery,
-                        colorScheme.tertiaryContainer.withValues(alpha: AppAlpha.a55),
-                        bubbleColor: bubbleColor,
-                      ),
-                    ),
-                    if (thoughtText.isNotEmpty && visibleThoughtMessageIds.contains(message.id)) ...<Widget>[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surfaceContainerLowest,
-                          borderRadius: AppRadius.xsAll,
-                          border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: AppAlpha.half)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Icon(Icons.psychology_outlined, size: 14, color: colorScheme.primary),
-                                const SizedBox(width: 4),
-                                FitText(
-                                  '思考内容',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: AppWeight.medium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            FitText(
-                              thoughtText,
-                              style: textTheme.bodySmall?.copyWith(height: AppLineHeight.body),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (message.text.isNotEmpty && showTokenCounts) ...<Widget>[
-                      const SizedBox(height: 4),
-                      FitText(
-                        '字数 $charCount / Token $tokenCount',
-                        contrastBackground: bubbleColor,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: FitText.inkFor(
-                            bubbleColor,
-                            colorScheme.surface,
-                          ).withValues(alpha: AppAlpha.muted),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            );
-
-            // 用户消息：右侧气泡，无操作按钮。
-            if (isUser) {
-              return Align(
-                alignment: Alignment.centerRight,
-                child: bubble,
-              );
-            }
-
-            // 对方消息：操作按钮合并为一排放在气泡外（不遮挡文字），头像在气泡左侧。
-            final bool actionable =
-                message.kindEnum == MessageKind.message && message.text.trim().isNotEmpty;
-            final ImageProvider? avatarProvider =
-                (actionable && showMessageAvatar && avatarForMessage != null)
-                    ? avatarForMessage!(message.speakerTaId)
-                    : null;
-
-            // 操作按钮排：朗读（仅端侧 TTS 开启时）、复制、重说、继续说（最近一条）。
-            // 排布与三个开关的语义都恢复成原实现：showMessageCopy 管复制、
-            // showMessageRetry 管重说、showMessageContinue 管继续说。
-            final List<Widget> actionButtons = <Widget>[];
-            if (actionable && ttsEnabled) {
-              actionButtons.add(
-                _MessagePlayButton(
-                  text: message.text,
-                  globalSeed: ttsGlobalSeed,
-                  voiceSeedForTa: voiceSeedForTa,
-                  speakerTaId: message.speakerTaId,
-                  quoteOnly: ttsQuoteOnly,
-                ),
-              );
-            }
-            if (actionable && showMessageCopy) {
-              actionButtons.add(
-                _MessageActionButton(
-                  tooltip: '复制',
-                  icon: Icons.copy_rounded,
-                  onTap: onCopyMessage == null
-                      ? null
-                      : () => onCopyMessage!(message.text),
-                ),
-              );
-            }
-            if (actionable && showMessageRetry && isLastAssistant) {
-              actionButtons.add(
-                _MessageActionButton(
-                  tooltip: '重说',
-                  icon: Icons.refresh_rounded,
-                  onTap: onRetryMessage,
-                ),
-              );
-            }
-            if (actionable && showMessageContinue && isLastAssistant) {
-              actionButtons.add(
-                _MessageActionButton(
-                  tooltip: '继续说',
-                  icon: Icons.play_arrow_rounded,
-                  onTap: onContinueMessage,
-                ),
-              );
-            }
-
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  // 头像列：关闭头像开关时整体移除，气泡自动回挪。
-                  if (avatarProvider != null) ...<Widget>[
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _MessageAvatarButton(avatar: avatarProvider),
-                    ),
-                  ],
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        if (actionButtons.isNotEmpty) ...<Widget>[
-                          // 操作按钮排（气泡外上方）：超宽时 Wrap 自动换行完整显示。
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            alignment: WrapAlignment.start,
-                            children: actionButtons,
-                          ),
-                          const SizedBox(height: 4),
-                        ],
-                        bubble,
-                        if (errorText != null)
-                          _StreamErrorBanner(
-                            message: errorText,
-                            onRetry: onRetryFailed,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
+  // 依据轻量 Markdown 标记生成带样式的片段，并在此基础上叠加小说化排版/搜索高亮。
+  final List<InlineSpan> children = <InlineSpan>[];
+  for (final LightMarkdownRun run in parseLightMarkdown(text)) {
+    TextStyle style = base;
+    if (run.code) {
+      style = codeStyle;
+    } else {
+      if (run.bold) style = style.copyWith(fontWeight: AppWeight.medium);
+      if (run.italic) style = style.copyWith(fontStyle: FontStyle.italic);
+      if (run.strike) style = style.copyWith(decoration: TextDecoration.lineThrough);
+    }
+    children.addAll(buildPlainSpans(run.text, style));
   }
+  return TextSpan(children: children, style: base);
 }

@@ -3,7 +3,6 @@ import 'package:dna/models/dialogue_style.dart';
 import 'package:dna/models/user_identity.dart';
 import 'package:dna/models/world.dart';
 import 'package:dna/models/ta.dart';
-import 'package:dna/pages/chat/chat_surface.dart';
 import 'package:dna/pages/chat_page.dart';
 import 'package:dna/services/hive_service.dart';
 import 'package:dna/services/openai_service.dart';
@@ -13,7 +12,7 @@ import 'package:dna/state/app_controller.dart';
 import 'package:dna/theme/tokens.dart';
 import 'package:dna/utils/conversation_labels.dart';
 import 'package:dna/widgets/ta_avatar.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,10 +36,6 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => conversations;
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
 
   // 渲染群聊时聊天页会补默认值并落盘;测试里没有 Hive,写成空实现。
   @override
@@ -424,7 +419,7 @@ void main() {
     }
 
     String currentId(WidgetTester tester) => tester
-        .widget<ChatSurface>(find.byType(ChatSurface))
+        .widget<ChatConversationView>(find.byType(ChatConversationView))
         .conversationId;
 
     testWidgets('宽窗口:侧栏可见;两级点击后原地换会话(不新增路由)', (WidgetTester tester) async {
@@ -442,7 +437,7 @@ void main() {
       expect(currentId(tester), 'c1');
       final State shellState = tester.state(find.byType(ChatPage));
       final State viewStateBefore = tester.state(
-        find.byType(ChatSurface),
+        find.byType(ChatConversationView),
       );
 
       // 第一步:点鲍勃(只换右列)
@@ -464,11 +459,11 @@ void main() {
       );
       // 会话视图的 State 换了 ⇒ 该重置的状态确实重置了
       expect(
-        identical(tester.state(find.byType(ChatSurface)), viewStateBefore),
+        identical(tester.state(find.byType(ChatConversationView)), viewStateBefore),
         isFalse,
         reason: '会话视图应随会话 id 重建,避免残留上一会话的状态',
       );
-      expect(find.byType(ChatSurface), findsOneWidget);
+      expect(find.byType(ChatConversationView), findsOneWidget);
     });
 
     testWidgets('窄窗口(竖屏):不显示侧栏', (WidgetTester tester) async {
@@ -483,7 +478,7 @@ void main() {
       await settle(tester);
 
       expect(find.byType(ChatQuickSidebar), findsNothing);
-      expect(find.byType(ChatSurface), findsOneWidget);
+      expect(find.byType(ChatConversationView), findsOneWidget);
     });
 
     testWidgets('设置里关掉:宽窗口也不显示侧栏', (WidgetTester tester) async {
@@ -592,7 +587,7 @@ void main() {
         MaterialApp(home: ChatPage(controller: c, conversationId: 'c1')),
       );
       await settle(tester);
-      expect(find.byType(ChatSurface), findsOneWidget);
+      expect(find.byType(ChatConversationView), findsOneWidget);
 
       await tester.tap(find.byTooltip('鲍勃'));
       await settle(tester);
@@ -601,10 +596,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
 
       // 淡入淡出中:旧会话视图尚未移除,与新的一起在场
-      expect(find.byType(ChatSurface), findsNWidgets(2));
+      expect(find.byType(ChatConversationView), findsNWidgets(2));
 
       await settle(tester);
-      expect(find.byType(ChatSurface), findsOneWidget);
+      expect(find.byType(ChatConversationView), findsOneWidget);
     });
 
     testWidgets('侧栏是磨砂浮层:底下有模糊,且换会话时原地不动', (
@@ -639,9 +634,9 @@ void main() {
       expect(find.byType(ChatQuickSidebar), findsOneWidget);
       expect(tester.getRect(find.byType(ChatQuickSidebar)), railBefore);
       // 退场中:旧会话还在(滑出/淡出),新会话已在下面就位
-      expect(find.byType(ChatSurface), findsNWidgets(2));
+      expect(find.byType(ChatConversationView), findsNWidgets(2));
       await settle(tester);
-      expect(find.byType(ChatSurface), findsOneWidget);
+      expect(find.byType(ChatConversationView), findsOneWidget);
       // 换角色时右列整列淡入(单列表淡入:不保留旧列表,避免两个列表
       // 共用同一个 ScrollController)。此时当前会话已是鲍勃的,
       // 点爱丽丝验证右列切换。
@@ -679,7 +674,7 @@ void main() {
 
       // 弹一条底部提示(应用里到处都在用这条路径)
       ScaffoldMessenger.of(
-        tester.element(find.byType(ChatSurface)),
+        tester.element(find.byType(ChatConversationView)),
       ).showSnackBar(const SnackBar(content: Text('测试提示')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -745,12 +740,12 @@ void main() {
     }
 
     String currentId(WidgetTester tester) => tester
-        .widget<ChatSurface>(find.byType(ChatSurface))
+        .widget<ChatConversationView>(find.byType(ChatConversationView))
         .conversationId;
 
     Future<void> swipeBy(WidgetTester tester, double dx) async {
       // 在聊天视图中心横向拖动 = 落在消息区(手势只覆盖消息区)
-      await tester.drag(find.byType(ChatSurface), Offset(dx, 0));
+      await tester.drag(find.byType(ChatConversationView), Offset(dx, 0));
       await settle(tester);
     }
 
@@ -813,7 +808,7 @@ void main() {
       expect(currentId(tester), 'c1');
 
       final TestGesture gesture = await tester.startGesture(
-        tester.getCenter(find.byType(ChatSurface)),
+        tester.getCenter(find.byType(ChatConversationView)),
       );
       // 分两步:识别器接受拖动的那一次 move 不产生 update(真实手指
       // 同样有约 18px 死区),所以先走一个 slop 再走主体。
@@ -822,7 +817,7 @@ void main() {
       await tester.pump();
 
       // 当前页跟着手指左移(不是"松手才动")
-      final Rect moved = tester.getRect(find.byType(ChatSurface));
+      final Rect moved = tester.getRect(find.byType(ChatConversationView));
       expect(moved.left, lessThan(0), reason: '当前页应跟手平移');
       // 旁边露出下一个角色(鲍勃)的预览
       expect(find.text('鲍勃'), findsWidgets, reason: '应露出下一页预览');
@@ -838,7 +833,7 @@ void main() {
       await pump(tester, c, conversationId: 'c1');
 
       final TestGesture gesture = await tester.startGesture(
-        tester.getCenter(find.byType(ChatSurface)),
+        tester.getCenter(find.byType(ChatConversationView)),
       );
       await gesture.moveBy(const Offset(-20, 0)); // 让识别器接受拖动
       await gesture.moveBy(const Offset(-30, 0)); // 累计 -30,小于 64 阈值
@@ -848,7 +843,7 @@ void main() {
 
       expect(currentId(tester), 'c1', reason: '没拖够应弹回,不切换');
       // 弹回后回到原位
-      final Rect rect = tester.getRect(find.byType(ChatSurface));
+      final Rect rect = tester.getRect(find.byType(ChatConversationView));
       expect(rect.left, closeTo(0, 1.0));
     });
     testWidgets('上下滚动不会误触发左右切换(纵向占优时把手势让给列表)', (
@@ -860,7 +855,7 @@ void main() {
       // 纵向占优,但横向漂移 80px —— 已经超过 64 的切换阈值。
       // 修方向判定之前,这种"上下滑带点偏"会被抢成横滑并切换。
       await tester.drag(
-        find.byType(ChatSurface),
+        find.byType(ChatConversationView),
         const Offset(80, -300),
       );
       await settle(tester);
@@ -873,7 +868,7 @@ void main() {
 
       // 横向明显占优(200 vs 40):应正常切换
       await tester.drag(
-        find.byType(ChatSurface),
+        find.byType(ChatConversationView),
         const Offset(-200, 40),
       );
       await settle(tester);

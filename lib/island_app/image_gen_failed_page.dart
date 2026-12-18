@@ -1,11 +1,9 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/image_gen_detail_page.dart';
-import 'package:dna/theme/app_dimensions.dart';
+import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/utils/auth_image.dart';
-import 'package:dna/widgets/paged_controller.dart';
-import 'package:dna/widgets/paged_list_body.dart';
 import '../theme/tokens.dart';
 
 /// 生成失败记录页（App 端）：列出自己**所有失败的生成**及其完整信息。
@@ -24,35 +22,68 @@ class ImageGenFailedPage extends StatefulWidget {
 }
 
 class _ImageGenFailedPageState extends State<ImageGenFailedPage> {
-  /// 分页状态统一交给 [PagedController]（全项目共用一份状态机）。
-  late final PagedController<Map<String, dynamic>> _paged =
-      PagedController<Map<String, dynamic>>(
-        fetch: (int page) async {
-          final result = await ApiClient.instance.getImageGenLogs(
-            page: page,
-            status: 'failed',
-          );
-          return PagedResult<Map<String, dynamic>>(
-            items: result.items,
-            hasMore: result.hasNext,
-          );
-        },
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-        firstLoadError: '生成失败记录加载失败，请稍后重试',
-      );
+  final ScrollController _controller = ScrollController();
+  final List<Map<String, dynamic>> _logs = <Map<String, dynamic>>[];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _noMore = false;
+  String? _error;
+  int _page = 0;
 
   @override
   void initState() {
     super.initState();
-    _paged.refresh();
+    _controller.addListener(_onScroll);
+    _load(reset: true);
   }
 
   @override
   void dispose() {
-    _paged.dispose();
+    _controller.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (_controller.position.pixels >=
+        _controller.position.maxScrollExtent - kLoadMoreThreshold) {
+      _load();
+    }
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    if (_loadingMore || (!reset && _noMore)) return;
+    setState(() {
+      if (reset) {
+        _loading = true;
+        _noMore = false;
+        _error = null;
+        _page = 0;
+      }
+      _loadingMore = !reset;
+    });
+    try {
+      final page = reset ? 1 : _page + 1;
+      final result = await ApiClient.instance.getImageGenLogs(
+        page: page,
+        status: 'failed',
+      );
+      if (!mounted) return;
+      setState(() {
+        if (reset) _logs.clear();
+        _logs.addAll(result.items);
+        _page = page;
+        _noMore = result.items.isEmpty || !result.hasNext;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        if (reset) _error = '$e';
+      });
+    }
   }
 
   /// 打开完整详情；详情页的「同款生成」会把提示词 pop 回来，这里继续往上抛给工作台
@@ -68,29 +99,62 @@ class _ImageGenFailedPageState extends State<ImageGenFailedPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('生成失败记录')),
+      appBar: AppBar(title: const Text('生成失败记录'), centerTitle: true),
       body: _buildBody(context),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    // 五态 + 下拉刷新 + 触底加载统一交给 PagedListBody。
-    //
-    // 这里原先自己维护 ScrollController + 滚动监听 + 首载/错误/空/尾条四段判断，
-    // 是全模块手抄这套接线的 11 处之一（审计 F-2）。
-    return PagedListBody<Map<String, dynamic>>(
-      controller: _paged,
-      padding: const EdgeInsets.all(kPagePadding),
-      empty: const Center(
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    if (_loading && _logs.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _logs.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text('加载失败：$_error', style: TextStyle(color: scheme.error)),
+            const SizedBox(height: kCardGap),
+            OutlinedButton(
+              onPressed: () => _load(reset: true),
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_logs.isEmpty) {
+      return const Center(
         child: Padding(
           padding: EdgeInsets.all(kPagePadding),
           child: Text('还没有生成失败的记录。'),
         ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: () => _load(reset: true),
+      child: ListView.builder(
+        controller: _controller,
+        padding: const EdgeInsets.all(kPagePadding),
+        itemCount: _logs.length + (_loadingMore ? 1 : 0),
+        itemBuilder: (BuildContext context, int i) {
+          if (i >= _logs.length) {
+            return const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            );
+          }
+          final Map<String, dynamic> log = _logs[i];
+          return ImageGenFailedCard(log: log, onTap: () => _openLog(log));
+        },
       ),
-      itemBuilder: (BuildContext context, int i) {
-        final Map<String, dynamic> log = _paged.items[i];
-        return ImageGenFailedCard(log: log, onTap: () => _openLog(log));
-      },
     );
   }
 }
@@ -166,10 +230,7 @@ class ImageGenFailedCard extends StatelessWidget {
                 _prompt.isEmpty ? '（无提示词）' : _prompt,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: AppFontSize.body,
-                  height: AppLineHeight.title,
-                ),
+                style: const TextStyle(fontSize: AppFontSize.body, height: AppLineHeight.title),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -196,17 +257,10 @@ class ImageGenFailedCard extends StatelessWidget {
                         child: SizedBox(
                           width: 56,
                           child: Image(
-                            image: ResizeImage(
-            AuthNetworkImage(_refs[i]),
-            width: (MediaQuery.sizeOf(context).width *
-                    MediaQuery.devicePixelRatioOf(context))
-                .clamp(320, 1200)
-                .round(),
-          ),
+                            image: AuthNetworkImage(_refs[i]),
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => ColoredBox(
-                              color: scheme.surfaceContainerHighest,
-                            ),
+                            errorBuilder: (_, _, _) =>
+                                ColoredBox(color: scheme.surfaceContainerHighest),
                           ),
                         ),
                       );
@@ -250,10 +304,7 @@ class ImageGenFailedCard extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: AppFontSize.tiny,
-          color: scheme.onSurfaceVariant,
-        ),
+        style: TextStyle(fontSize: AppFontSize.tiny, color: scheme.onSurfaceVariant),
       ),
     );
   }

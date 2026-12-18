@@ -1,36 +1,22 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:dna/theme/tokens.dart';
+import 'package:flutter/material.dart';
 
 import '../../services/conversation_export_import_service.dart';
 import 'package:dna/widgets/fit_text.dart';
 
 /// 导出选项。
 class ExportOptions {
-  const ExportOptions({
-    this.includeCharacterCards = true,
-    this.format = ConversationExportFormat.json,
-    this.includeAttachments = true,
-  });
-
+  const ExportOptions({this.includeCharacterCards = true, this.format = ConversationExportFormat.json});
   final bool includeCharacterCards;
   final ConversationExportFormat format;
-
-  /// 是否把聊天附件（图片/文件）一起打包。
-  ///
-  /// 打包后是 zip：同一份文件按内容只存一份，不会因为「三条消息引用了同一张图」
-  /// 就把图存三遍。
-  final bool includeAttachments;
 }
 
 /// 选择导出格式与是否内嵌角色卡。
 Future<ExportOptions?> showExportOptionsDialog({
   required BuildContext context,
   Color? accentColor,
-  bool hasAttachments = false,
 }) async {
   var includeCards = true;
   var format = ConversationExportFormat.json;
-  var includeAttachments = true;
   final ThemeData base = Theme.of(context);
   final ThemeData dialogTheme = accentColor == null
       ? base
@@ -41,7 +27,7 @@ Future<ExportOptions?> showExportOptionsDialog({
                 ? Colors.white
                 : Colors.black,
             primaryContainer: Color.alphaBlend(
-                accentColor.withValues(alpha: AppAlpha.a16), base.colorScheme.surface),
+                accentColor.withValues(alpha: 0.16), base.colorScheme.surface),
             onPrimaryContainer: accentColor,
           ),
         );
@@ -61,14 +47,6 @@ Future<ExportOptions?> showExportOptionsDialog({
                 value: includeCards,
                 onChanged: (v) => setSB(() => includeCards = v),
               ),
-              if (hasAttachments)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const FitText('包含聊天附件'),
-                  subtitle: const FitText('打包成 zip，同一份文件只存一份'),
-                  value: includeAttachments,
-                  onChanged: (v) => setSB(() => includeAttachments = v),
-                ),
               const SizedBox(height: 8),
               const FitText('导出格式'),
               RadioGroup<ConversationExportFormat>(
@@ -93,14 +71,7 @@ Future<ExportOptions?> showExportOptionsDialog({
         actions: <Widget>[
           TextButton(onPressed: () => Navigator.pop(ctx), child: const FitText('取消')),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              ctx,
-              ExportOptions(
-                includeCharacterCards: includeCards,
-                format: format,
-                includeAttachments: hasAttachments && includeAttachments,
-              ),
-            ),
+            onPressed: () => Navigator.pop(ctx, ExportOptions(includeCharacterCards: includeCards, format: format)),
             child: const FitText('确定'),
           ),
         ],

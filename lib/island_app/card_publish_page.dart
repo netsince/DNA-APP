@@ -1,10 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../utils/action_table.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:dna/island_app/api/client.dart';
-import 'package:dna/utils/ui_feedback.dart';
 import 'package:dna/island_app/auth_session.dart';
 import 'package:dna/island_app/card_payload.dart';
 import 'package:dna/island_app/card_publish_source.dart';
@@ -51,7 +48,7 @@ class _CardPublishBodyState extends State<CardPublishBody> {
 
   void _toast(String text) {
     if (!mounted) return;
-    showSnack(context, text);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _publish(TA ta) async {
@@ -80,11 +77,6 @@ class _CardPublishBodyState extends State<CardPublishBody> {
   /// 列表行：点一下就发。失败把服务端的原话带回来（图片比例、字段校验等）。
   Future<void> _publishExisting(TA ta) async {
     if (_publishingId != null) return;
-    // UI 已经把按钮灰掉了，这里再挡一次：列表行的状态可能来自缓存。
-    if (!ta.canPublishToCommunity) {
-      _toast('这张卡来自社区，不能再上传');
-      return;
-    }
     if (!AuthSession.instance.isLoggedIn) {
       _toast('请先登录后再发布');
       return;
@@ -318,9 +310,6 @@ class _CardPublishBodyState extends State<CardPublishBody> {
     final ColorScheme cs = theme.colorScheme;
     final bool publishing = _publishingId == ta.id;
     final bool published = _published.contains(ta.id);
-    // 带着外来溯源包的卡（社区下载 / 别处导入）不允许再发布：
-    // 灰掉按钮并说明原因，而不是把它从列表里藏起来 —— 藏起来会让人以为卡丢了。
-    final bool blocked = !ta.canPublishToCommunity;
 
     return ListTile(
       title: Text(
@@ -329,13 +318,10 @@ class _CardPublishBodyState extends State<CardPublishBody> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        blocked
-            ? '来自社区，不能再上传'
-            : <String>[
-                if (ta.tags.isNotEmpty)
-                  ta.tags.take(3).map((String t) => '#$t').join(' '),
-                if (ta.intro.isNotEmpty) ta.intro,
-              ].join(' · '),
+        <String>[
+          if (ta.tags.isNotEmpty) ta.tags.take(3).map((String t) => '#$t').join(' '),
+          if (ta.intro.isNotEmpty) ta.intro,
+        ].join(' · '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -360,7 +346,7 @@ class _CardPublishBodyState extends State<CardPublishBody> {
             Icon(Icons.check, color: cs.primary)
           else
             FilledButton.tonal(
-              onPressed: blocked ? null : () => _publishExisting(ta),
+              onPressed: () => _publishExisting(ta),
               child: const Text('发布'),
             ),
         ],
@@ -431,13 +417,17 @@ class _CommunityCardEditorPageState extends State<CommunityCardEditorPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showSnack(context, _errorText(e));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: FitText(_errorText(e))),
+      );
       return;
     }
     if (!mounted) return;
     // 成功回执**当场弹**（此刻页面还在，SnackBar 一定可见），再返回；
     // 之前是 pop 完才提示，被上一页的重建吞掉，看起来像没发出去。
-    showSnack(context, '已提交，等待审核');
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: FitText('已提交，等待审核')),
+    );
     Navigator.of(context).pop();
   }
 
@@ -447,9 +437,24 @@ class _CommunityCardEditorPageState extends State<CommunityCardEditorPage> {
       Navigator.of(context).pop(result);
       return;
     }
-    // 「放弃修改？」的文案与按钮由动作表统一（5 个外壳原来各抄一遍）。
-    if (!await confirmDiscardEdits(context)) return;
-    if (!mounted) return;
+    final bool? discard = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const FitText('放弃修改？'),
+        content: const FitText('还有未保存的修改，返回会丢失。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const FitText('继续编辑'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const FitText('放弃'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || discard != true) return;
     Navigator.of(context).pop(result);
   }
 
@@ -499,3 +504,4 @@ class _CommunityCardEditorPageState extends State<CommunityCardEditorPage> {
     );
   }
 }
+

@@ -1,10 +1,10 @@
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
-import '../../utils/error_display.dart';
 import 'auth_image.dart';
 
 /// 把社区里的图片**保存成 PNG**，落到用户找得到的地方。
@@ -42,13 +42,11 @@ Future<bool> saveImageAsPng(
     if (saved == null) return false; // 用户取消：不提示错误
     // Android 的 SAF 回的是 content:// URI，直接摆给用户看没意义；有真实路径才显示路径。
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(saved.contains('://') ? '已保存到你选择的位置' : '已保存：$saved'),
-      ),
+      SnackBar(content: Text(saved.contains('://') ? '已保存到你选择的位置' : '已保存：$saved')),
     );
     return true;
-  } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('保存失败：${describeError(e)}')));
+  } catch (_) {
+    messenger.showSnackBar(const SnackBar(content: Text('保存失败，请重试')));
     return false;
   }
 }
@@ -74,23 +72,37 @@ Uint8List pngBytesFrom(Uint8List bytes) {
 String pngFileName(String baseName) {
   // 先 trim 再替换：否则纯空格的名字会变成 "__" 而不是走兜底。
   final String trimmedInput = baseName.trim();
-  final String safe = trimmedInput.replaceAll(
-    RegExp(r'[^\w\u4e00-\u9fa5-]'),
-    '_',
-  );
+  final String safe =
+      trimmedInput.replaceAll(RegExp(r'[^\w\u4e00-\u9fa5-]'), '_');
   final String trimmed = safe.length > 30 ? safe.substring(0, 30) : safe;
   return '${trimmed.isEmpty ? 'artwork' : trimmed}.png';
 }
 
 /// 弹系统保存对话框并写入字节；用户取消返回 null。
 Future<String?> _savePngBytes(Uint8List bytes, String fileName) async {
-  // file_picker 13：saveFile 统一「收字节 + 自己落盘」，移动端/桌面端不再分叉。
-  // 返回的是 Uri，本地文件取路径，其它形式（Web 的 blob）保留原样。
-  final Uri? out = await FilePicker.saveFile(
+  // 移动端与 Web：必须带 bytes —— file_picker 在 Android/iOS 上要求如此，
+  // 它会弹系统保存对话框（Android 走 SAF，默认落到 Download）并把字节写进去。
+  // 注意顺序：kIsWeb 必须在前，Web 上访问 Platform 会抛异常。
+  if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+    return FilePicker.platform.saveFile(
+      dialogTitle: '保存图片到…',
+      fileName: fileName,
+      type: FileType.custom,
+      allowedExtensions: <String>['png'],
+      bytes: bytes,
+    );
+  }
+
+  // 桌面端：先选保存路径，再自己写字节（与项目里导出文件的策略一致）。
+  final String? target = await FilePicker.platform.saveFile(
     dialogTitle: '保存图片到…',
     fileName: fileName,
-    bytes: bytes,
+    type: FileType.custom,
+    allowedExtensions: <String>['png'],
   );
-  if (out == null) return null;
-  return out.scheme == 'file' ? out.toFilePath() : out.toString();
+  if (target == null) return null;
+  final String path =
+      target.toLowerCase().endsWith('.png') ? target : '$target.png';
+  await File(path).writeAsBytes(bytes, flush: true);
+  return path;
 }

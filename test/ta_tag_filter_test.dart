@@ -11,7 +11,7 @@ import 'package:dna/services/settings_service.dart';
 import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/widgets/fit_text.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,10 +32,6 @@ class _FakeHive extends HiveService {
   Future<List<World>> getWorlds() async => <World>[];
   @override
   Future<List<Conversation>> getConversations() async => <Conversation>[];
-  @override
-  Future<List<String>> getConversationManualOrder() async => <String>[];
-  @override
-  Future<void> saveConversationManualOrder(List<String> order) async {}
   @override
   Future<void> upsertTa(TA ta) async {}
   @override
@@ -61,14 +57,11 @@ Finder label(String s) => find.byWidgetPredicate(
 
 /// 按标签文字定位筛选 chip。
 ///
-/// 不能用 widgetWithText(FilterChip, ...)：FitText 既是 Text 子类、内部又包
+/// 不能用 widgetWithText(ChoiceChip, ...)：FitText 既是 Text 子类、内部又包
 /// 一层 Text，同一个 chip 会被找到两次（祖先匹配重复）。
-///
-/// 2026-11：标签筛选从 ChoiceChip 换成 FilterChip（集合筛选、保留勾选标记，
-/// 审计 4.3「只用颜色表达状态」），这里跟着换成新类型。
 Finder chip(String tag) => find.byWidgetPredicate(
   (Widget w) =>
-      w is FilterChip &&
+      w is ChoiceChip &&
       w.label is FitText &&
       (w.label as FitText).data == tag,
 );

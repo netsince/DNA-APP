@@ -1,8 +1,7 @@
+// ignore_for_file: deprecated_member_use
 import 'dart:convert';
-import '../../models/prompt_strategy.dart';
-import '../settings/widgets/strategy_override_editor.dart';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 
@@ -11,10 +10,6 @@ import '../../utils/id_utils.dart';
 import '../../widgets/adaptive_text_field.dart';
 import '../../widgets/app_editor_frame.dart';
 import '../../widgets/fit_text.dart';
-import '../../widgets/form_dirty_baseline.dart';
-import '../../widgets/setting_section.dart';
-import '../../widgets/form_draft.dart';
-import '../../widgets/form_fields.dart';
 import '../../widgets/tag_input.dart';
 
 /// 世界观表单的句柄：外壳用它取值、回填、判断是否有未保存改动。
@@ -65,8 +60,6 @@ class WorldEditorForm extends StatefulWidget {
     this.world,
     required this.formController,
     this.tagSuggestions = const <String>[],
-    this.nameError,
-    this.onNameChanged,
   });
 
   /// 初始数据；为空表示新建。
@@ -78,15 +71,6 @@ class WorldEditorForm extends StatefulWidget {
   /// 标签候选（热门标签），由外壳注入 —— 表单自己不拉社区接口。
   final List<String> tagSuggestions;
 
-  /// 「世界名称」的字段级错误（由外壳校验后注入）。
-  ///
-  /// 表单本身不判断必填：哪个字段必填、必填到什么程度是宿主决定的事
-  /// （发布要求名称，本地保存也要求，但社区编辑可能另有一套）。
-  final String? nameError;
-
-  /// 名称被编辑时通知外壳 —— 外壳据此清掉上一次的校验错误。
-  final VoidCallback? onNameChanged;
-
   @override
   State<WorldEditorForm> createState() => _WorldEditorFormState();
 }
@@ -95,6 +79,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
   late TextEditingController _nameController;
   late TextEditingController _summaryController;
   late TextEditingController _descriptionController;
+  late TextEditingController _loreController;
   late TextEditingController _forbiddenWordsController;
 
   /// 标签用 chips 编辑（与角色卡编辑器、社区发布页共用 TagInput）。
@@ -103,15 +88,8 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
   late String _worldId;
   late List<WorldEntry> _entries;
 
-  /// 该世界的「叙事策略」覆盖；null 表示全部继承全局。
-  StrategyDetails? _strategyOverride;
-
-  /// 叙事策略编辑器的句柄：保存时要把「正在编辑但还没提交」的文字一起拿走。
-  final GlobalKey<StrategyOverrideEditorState> _strategyKey =
-      GlobalKey<StrategyOverrideEditorState>();
-
   /// 初始快照：用来回答「有没有未保存的改动」。
-  final FormDirtyBaseline _dirty = FormDirtyBaseline();
+  String? _baseline;
 
   @override
   void initState() {
@@ -119,6 +97,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController = TextEditingController();
     _summaryController = TextEditingController();
     _descriptionController = TextEditingController();
+    _loreController = TextEditingController();
     _forbiddenWordsController = TextEditingController();
     _applyWorld(widget.world);
     widget.formController._attach(this);
@@ -132,12 +111,12 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController.text = world?.name ?? '';
     _summaryController.text = world?.summary ?? '';
     _descriptionController.text = world?.description ?? '';
+    _loreController.text = world?.lore ?? '';
     _tags = List<String>.from(world?.tags ?? const <String>[]);
     _forbiddenWordsController.text =
         (world?.forbiddenWords ?? <String>[]).join(', ');
     _entries = List<WorldEntry>.from(world?.entries ?? <WorldEntry>[]);
-    _strategyOverride = world?.strategyOverride;
-    _dirty.capture(jsonEncode(_buildCurrentWorld().toJson()));
+    _baseline = jsonEncode(_buildCurrentWorld().toJson());
     if (mounted) {
       setState(() {});
     }
@@ -145,7 +124,8 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
 
   /// 是否有未保存改动（外壳用来做「返回时确认」）。
   bool get _isDirty =>
-      _dirty.hasChanged(jsonEncode(_buildCurrentWorld().toJson()));
+      _baseline != null &&
+      jsonEncode(_buildCurrentWorld().toJson()) != _baseline;
 
   @override
   void dispose() {
@@ -153,6 +133,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController.dispose();
     _summaryController.dispose();
     _descriptionController.dispose();
+    _loreController.dispose();
     _forbiddenWordsController.dispose();
     super.dispose();
   }
@@ -206,11 +187,10 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
       name: _nameController.text.trim(),
       summary: _summaryController.text.trim(),
       description: _descriptionController.text.trim(),
+      lore: _loreController.text.trim(),
       tags: _tags,
       forbiddenWords: _parseForbiddenWords(_forbiddenWordsController.text),
       entries: _entries,
-      strategyOverride: _strategyKey.currentState?.currentDetails() ??
-          _strategyOverride,
     );
   }
 
@@ -248,21 +228,34 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     return ListView(
         padding: AppEditorLayout.bodyPadding(context),
         children: <Widget>[
-          // ===== 1. 世界核心信息 =====
-          // 分组头改用共享 SettingSection：它与设置页是同一套「图标 + 标题 +
-          // 说明 + 内边距」语序。这里传 padding/margin 为零 —— 编辑器已有自己的
-          // bodyPadding 与组间距，再叠一层就会多出留白。
-          SettingSection(
-            icon: Icons.public,
-            title: '世界核心设定',
-            description: '设定该世界的名称与通用规则，对话时将作为基础背景注入。',
-            collapsible: false,
-            padding: EdgeInsets.zero,
-            margin: EdgeInsets.zero,
-            children: <Widget>[
+          // ===== 1. 世界核心信息卡片 =====
+          Card(
+            elevation: 0,
+            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.public, color: theme.colorScheme.primary, size: 20),
+                      const SizedBox(width: 8),
+                      FitText('世界核心设定', style: theme.textTheme.titleMedium?.copyWith(fontWeight: AppWeight.medium)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  FitText(
+                    '设定该世界的名称与通用规则，对话时将作为基础背景注入。',
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+                  ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: _nameController,
-                    onChanged: (_) => widget.onNameChanged?.call(),
                     decoration: InputDecoration(
                       labelText: '世界名称 *',
                       hintText: '例如：赛博朋克2077、提瓦特大陆、暗夜修道院',
@@ -270,8 +263,6 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
                       prefixIcon: const Icon(Icons.badge_outlined),
                       filled: true,
                       fillColor: theme.colorScheme.surface,
-                      // 字段级错误：错误跟着字段走，用户知道该改哪个框（审计 3.5）。
-                      errorText: widget.nameError,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -284,6 +275,24 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
                       prefixIcon: const Icon(Icons.auto_stories_outlined),
                       filled: true,
                       fillColor: theme.colorScheme.surface,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // 常驻设定集：每轮都注入，用来铺「这个世界本来是什么样」。
+                  AdaptiveTextField(
+                    controller: _loreController,
+                    minLines: 4,
+                    maxLines: 14,
+                    decoration: InputDecoration(
+                      labelText: '世界设定集（常驻，每轮都注入）',
+                      hintText: '势力关系、地理、时代、社会规则、常识禁忌……'
+                          '写这里的内容不靠关键词触发，永远在上下文里。\n'
+                          '建议 300-1500 字；太长会挤占对话预算。',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.public),
+                      filled: true,
+                      fillColor: theme.colorScheme.surface,
+                      helperText: '词条适合「提到才出现」的名词；设定集适合「一直都在」的底子。',
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -336,8 +345,11 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
                     onChanged: (List<String> next) => setState(() => _tags = next),
                   ),
                 ],
+              ),
+            ),
           ),
-          AppSpacing.hXl,
+
+          const SizedBox(height: 16),
 
           // ===== 2. 动态词条库 (World Entries) =====
           Row(
@@ -345,19 +357,9 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.library_books_outlined,
-                    color: theme.colorScheme.onSurfaceVariant,
-                    size: AppSize.iconCard,
-                  ),
+                  Icon(Icons.library_books_outlined, color: theme.colorScheme.primary, size: 20),
                   const SizedBox(width: 8),
-                  FitText(
-                    '动态词条库',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: AppWeight.medium,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
+                  FitText('动态词条库', style: theme.textTheme.titleMedium?.copyWith(fontWeight: AppWeight.medium)),
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -396,7 +398,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
                 side: BorderSide(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: AppAlpha.a40),
+                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
                   style: BorderStyle.solid,
                 ),
               ),
@@ -404,7 +406,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
                 padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
                 child: Column(
                   children: <Widget>[
-                    Icon(Icons.menu_book_outlined, size: 40, color: theme.colorScheme.outline.withValues(alpha: AppAlpha.half)),
+                    Icon(Icons.menu_book_outlined, size: 40, color: theme.colorScheme.outline.withValues(alpha: 0.5)),
                     const SizedBox(height: 8),
                     FitText('暂无词条', style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.outline)),
                     const SizedBox(height: 4),
@@ -441,45 +443,6 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
             ),
 
           const SizedBox(height: 24),
-
-          // ===== 3. 叙事策略 =====
-          // 放在最后一屏：它是进阶项，不该挤占「核心信息 → 词条库」的主流程。
-          // 任何一项停在「未设置」就继续继承全局，不会因为没填而变成关闭。
-          // 无容器分组：拆掉外面那张描边 Card，标题样式与其它分组一致
-          // （titleSmall + onSurfaceVariant，审计 3.3 / 4.2）。
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.auto_stories_outlined,
-              color: theme.colorScheme.onSurfaceVariant,
-              size: AppSize.iconCard,
-            ),
-            title: FitText(
-              '叙事策略',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: AppWeight.medium,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            subtitle: FitText(
-              '结构、节奏、揭示、冲突、环境、配角；不设即继承全局',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            childrenPadding: const EdgeInsets.only(top: 8),
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              StrategyOverrideEditor(
-                key: _strategyKey,
-                scope: StrategyScope.world,
-                value: _strategyOverride,
-                onChanged: (StrategyDetails? v) {
-                  setState(() => _strategyOverride = v);
-                },
-              ),
-            ],
-          ),
         ],
     );
   }
@@ -506,10 +469,10 @@ class _WorldEntryCard extends StatelessWidget {
 
     return Card(
       elevation: 0,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: AppAlpha.a35),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: AppAlpha.a40)),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
       ),
       child: InkWell(
         onTap: onEdit,
@@ -660,107 +623,70 @@ class _WorldEntryModal extends StatefulWidget {
 }
 
 class _WorldEntryModalState extends State<_WorldEntryModal> {
-  /// 所有文本 / 单选字段都走草稿（控制器与错误落点归 [FormDraft] 管）。
-  late final FormDraft _draft;
-  final ScrollController _scrollController = ScrollController();
-
-  /// 下拉选项：草稿里存字符串，枚举在 [_submit] / 回填处转换。
-  static const List<FormOption> _genderOptions = <FormOption>[
-    (value: 'male', label: '男'),
-    (value: 'female', label: '女'),
-    (value: 'other', label: '其他'),
-  ];
-  static const List<FormOption> _statusOptions = <FormOption>[
-    (value: 'normal', label: '正常'),
-    (value: 'dead', label: '死亡'),
-  ];
-  static const List<FormOption> _decoratorOptions = <FormOption>[
-    (value: 'none', label: '正常激活'),
-    (value: 'activate', label: '强制常驻激活（跳过冷却）'),
-    (value: 'dont_activate', label: '禁止激活'),
-  ];
+  late final TextEditingController _nameController;
+  late final TextEditingController _descriptionController;
+  bool _alwaysOn = false;
+  late final TextEditingController _keysController;
+  late final TextEditingController _regexController;
+  late final TextEditingController _ageController;
+  late final TextEditingController _relationController;
+  late final TextEditingController _cooldownController;
+  late final TextEditingController _delayController;
+  late final TextEditingController _orderController;
 
   late WorldEntryType _type;
-
-  /// 三个 FilterChip 的开关：不是「文本 / 实体选择」形态，保持原样。
+  late WorldPersonGender _gender;
+  late WorldPersonStatus _status;
+  String? _relationTargetId;
   late bool _caseSensitive;
   late bool _matchWholeWords;
   late bool _recursive;
+  late String _decorator;
 
   @override
   void initState() {
     super.initState();
     final WorldEntry? e = widget.initialEntry;
-    _draft = FormDraft(
-      textFields: const <String>[
-        'name',
-        'description',
-        'keys',
-        'regex',
-        'age',
-        'relationContent',
-        'cooldown',
-        'delay',
-        'order',
-      ],
+    _nameController = TextEditingController(text: e?.name ?? '');
+    _descriptionController = TextEditingController(text: e?.description ?? '');
+    _alwaysOn = e?.alwaysOn ?? false;
+    _keysController = TextEditingController(text: (e?.keys ?? <String>[]).join(', '));
+    _regexController = TextEditingController(text: e?.keyRegex ?? '');
+    _ageController = TextEditingController(text: e?.age ?? '');
+    _relationController = TextEditingController(text: e?.relation?.content ?? '');
+    _cooldownController = TextEditingController(
+      text: (e?.cooldownRounds ?? 0) > 0 ? '${e!.cooldownRounds}' : '',
     );
-    _draft.controller('name').text = e?.name ?? '';
-    _draft.controller('description').text = e?.description ?? '';
-    _draft.controller('keys').text = (e?.keys ?? <String>[]).join(', ');
-    _draft.controller('regex').text = e?.keyRegex ?? '';
-    _draft.controller('age').text = e?.age ?? '';
-    _draft.controller('relationContent').text = e?.relation?.content ?? '';
-    _draft.controller('cooldown').text =
-        (e?.cooldownRounds ?? 0) > 0 ? '${e!.cooldownRounds}' : '';
-    _draft.controller('delay').text =
-        (e?.delayRounds ?? 0) > 0 ? '${e!.delayRounds}' : '';
+    _delayController = TextEditingController(
+      text: (e?.delayRounds ?? 0) > 0 ? '${e!.delayRounds}' : '',
+    );
     // 排序：0 是默认值，显示成空更干净。
-    _draft.controller('order').text = (e?.order ?? 0) > 0 ? '${e!.order}' : '';
-
-    _draft.select('gender', (e?.gender ?? WorldPersonGender.other).name);
-    _draft.select('status', (e?.status ?? WorldPersonStatus.normal).name);
-    _draft.select('relationTarget', e?.relation?.targetId);
-    _draft.select('decorator', e?.decorator ?? 'none');
+    _orderController = TextEditingController(
+      text: (e?.order ?? 0) > 0 ? '${e!.order}' : '',
+    );
 
     _type = e?.type ?? WorldEntryType.noun;
+    _gender = e?.gender ?? WorldPersonGender.other;
+    _status = e?.status ?? WorldPersonStatus.normal;
+    _relationTargetId = e?.relation?.targetId;
     _caseSensitive = e?.caseSensitive ?? false;
     _matchWholeWords = e?.matchWholeWords ?? false;
     _recursive = e?.recursive ?? false;
+    _decorator = e?.decorator ?? 'none';
   }
 
   @override
   void dispose() {
-    _draft.dispose();
-    _scrollController.dispose();
+    _nameController.dispose();
+    _descriptionController.dispose();
+    _keysController.dispose();
+    _regexController.dispose();
+    _ageController.dispose();
+    _relationController.dispose();
+    _cooldownController.dispose();
+    _delayController.dispose();
+    _orderController.dispose();
     super.dispose();
-  }
-
-  /// 把视口带回第一个出错的字段（名称在最上面）。
-  void _revealFirstError() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  WorldPersonGender _genderValue() {
-    final String? raw = _draft.selection('gender');
-    for (final WorldPersonGender gender in WorldPersonGender.values) {
-      if (gender.name == raw) return gender;
-    }
-    return WorldPersonGender.other;
-  }
-
-  WorldPersonStatus _statusValue() {
-    final String? raw = _draft.selection('status');
-    for (final WorldPersonStatus status in WorldPersonStatus.values) {
-      if (status.name == raw) return status;
-    }
-    return WorldPersonStatus.normal;
   }
 
   List<String> _parseKeys(String raw) {
@@ -772,45 +698,40 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
   }
 
   void _submit() {
-    // 名称必填：错误落到字段上（文案与原来的 snackbar 完全一致）。
-    final bool ok = _draft.validateRequired(<(String, String)>[
-      ('name', '请填写词条名称'),
-    ]);
-    if (!ok) {
-      setState(() {});
-      _revealFirstError();
+    final String name = _nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: FitText('请填写词条名称')),
+      );
       return;
     }
 
-    final String? relationTarget = _draft.selection('relationTarget');
-    final String relContent = _draft.text('relationContent');
+    final String relContent = _relationController.text.trim();
     WorldEntryRelation? relation;
-    if (_type == WorldEntryType.person &&
-        relationTarget != null &&
-        relContent.isNotEmpty) {
-      relation = WorldEntryRelation(targetId: relationTarget, content: relContent);
+    if (_type == WorldEntryType.person && _relationTargetId != null && relContent.isNotEmpty) {
+      relation = WorldEntryRelation(targetId: _relationTargetId!, content: relContent);
     }
-    final String decorator = _draft.selection('decorator') ?? 'none';
 
     final WorldEntry entry = WorldEntry(
       id: widget.initialEntry?.id ?? newId(),
-      name: _draft.text('name'),
-      description: _draft.text('description'),
+      name: name,
+      description: _descriptionController.text.trim(),
+      alwaysOn: _alwaysOn,
       type: _type,
-      gender: _type == WorldEntryType.person ? _genderValue() : null,
-      age: _type == WorldEntryType.person ? _draft.text('age') : null,
-      status: _type == WorldEntryType.person ? _statusValue() : null,
+      gender: _type == WorldEntryType.person ? _gender : null,
+      age: _type == WorldEntryType.person ? _ageController.text.trim() : null,
+      status: _type == WorldEntryType.person ? _status : null,
       relation: relation,
-      keys: _parseKeys(_draft.rawText('keys')),
-      keyRegex: _draft.text('regex').isEmpty ? null : _draft.text('regex'),
+      keys: _parseKeys(_keysController.text),
+      keyRegex: _regexController.text.trim().isEmpty ? null : _regexController.text.trim(),
       caseSensitive: _caseSensitive,
       matchWholeWords: _matchWholeWords,
       recursive: _recursive,
       // 排序：预算裁剪时按 order 升序注入，越小越靠前。
-      order: (int.tryParse(_draft.text('order')) ?? 0).clamp(0, 9999),
-      cooldownRounds: (int.tryParse(_draft.text('cooldown')) ?? 0).clamp(0, 100),
-      delayRounds: (int.tryParse(_draft.text('delay')) ?? 0).clamp(0, 100),
-      decorator: decorator == 'none' ? null : decorator,
+      order: (int.tryParse(_orderController.text.trim()) ?? 0).clamp(0, 9999),
+      cooldownRounds: (int.tryParse(_cooldownController.text.trim()) ?? 0).clamp(0, 100),
+      delayRounds: (int.tryParse(_delayController.text.trim()) ?? 0).clamp(0, 100),
+      decorator: _decorator == 'none' ? null : _decorator,
     );
 
     widget.onSave(entry);
@@ -821,15 +742,6 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final bool isEditing = widget.initialEntry != null;
-    // 关联候选：排除自己（与旧下拉的过滤一致）。
-    final List<FormOption> relationOptions = <FormOption>[
-      for (final WorldEntry entry in widget.availableEntries)
-        if (entry.id != widget.initialEntry?.id)
-          (
-            value: entry.id,
-            label: entry.name.isEmpty ? '未命名词条' : entry.name,
-          ),
-    ];
 
     return Padding(
       padding: EdgeInsets.only(
@@ -859,7 +771,6 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
 
           Flexible(
             child: SingleChildScrollView(
-              controller: _scrollController,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -884,119 +795,120 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
                   ),
                   const SizedBox(height: 12),
 
-                  FormSection(
-                    title: '词条内容',
-                    children: <Widget>[
-                      FormTextField(
-                        draft: _draft,
-                        id: 'name',
-                        label: '词条名称（主触发词）*',
-                        hint: '例如：圣剑·誓约、帝国第一军校、艾莲娜',
-                        // 原实现是描边输入框 + 标题图标，按原样补回观感。
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.title),
-                        // 名称必填：错误落在字段上，输入即清（原来是一句 snackbar）。
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      AppSpacing.hMd,
-                      // 例外：原实现用 AdaptiveTextField（按内容行数自适应高度），
-                      // 共享层的 FormTextField 只能固定行数，硬套会改掉输入体验，
-                      // 所以这里保留原构件；控制器仍取自草稿，取值逻辑不变。
-                      AdaptiveTextField(
-                        controller: _draft.controller('description'),
-                        decoration: const InputDecoration(
-                          labelText: '设定描述 / 内容 *',
-                          hintText: '输入该词条的背景、功能、来历或人物特征...',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.notes),
-                        ),
-                      ),
-                      AppSpacing.hMd,
-                      FormTextField(
-                        draft: _draft,
-                        id: 'keys',
-                        label: '附加触发词 / 别名（逗号分隔）',
-                        hint: '例如：黄金圣剑, 圣剑（提到这些词也会激活本条目）',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ],
+                  // 词条名称
+                  TextField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: '词条名称（主触发词）*',
+                      hintText: '例如：圣剑·誓约、帝国第一军校、艾莲娜',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.title),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 词条描述
+                  AdaptiveTextField(
+                    controller: _descriptionController,
+                    decoration: const InputDecoration(
+                      labelText: '设定描述 / 内容 *',
+                      hintText: '输入该词条的背景、功能、来历或人物特征...',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.notes),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _alwaysOn,
+                    title: const FitText('常驻（不靠关键词，每轮都注入）'),
+                    subtitle: const FitText('适合势力、地理、时代这类「一直都在」的设定；'
+                        '人物与物品建议保持关闭，等提到再出现。'),
+                    onChanged: (bool v) => setState(() => _alwaysOn = v),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 附加别名
+                  TextField(
+                    controller: _keysController,
+                    decoration: const InputDecoration(
+                      labelText: '附加触发词 / 别名（逗号分隔）',
+                      hintText: '例如：黄金圣剑, 圣剑（提到这些词也会激活本条目）',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
 
-                  // 人物专属字段：type == person 才出现（5 个条件字段）
-                  if (_type == WorldEntryType.person)
-                    FormSection(
-                      title: '人物设定',
+                  // 人物专属字段
+                  if (_type == WorldEntryType.person) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Row(
                       children: <Widget>[
-                        // 原实现把「性别 / 年龄 / 状态」排成一行三列，
-                        // 这里保持同一排布（窄屏靠 Expanded 等分，不换行）。
-                        Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: FormEntitySelect(
-                                draft: _draft,
-                                id: 'gender',
-                                label: '性别',
-                                options: _genderOptions,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: FormTextField(
-                                draft: _draft,
-                                id: 'age',
-                                label: '年龄',
-                                hint: '例如：24',
-                                keyboardType: TextInputType.number,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: FormEntitySelect(
-                                draft: _draft,
-                                id: 'status',
-                                label: '状态',
-                                options: _statusOptions,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                          ],
-                        ),
-                        AppSpacing.hMd,
-                        FormEntitySelect(
-                          draft: _draft,
-                          id: 'relationTarget',
-                          label: '关联其他词条',
-                          allowNone: true,
-                          noneLabel: '无人物关联',
-                          // 原下拉里「无人物关联」是初始选中项，不只是备选项。
-                          selectNoneInitially: true,
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                          options: relationOptions,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        // 二级条件：选了关联词条才需要填关系描述。
-                        if (_draft.selection('relationTarget') != null) ...<Widget>[
-                          AppSpacing.hMd,
-                          FormTextField(
-                            draft: _draft,
-                            id: 'relationContent',
-                            label: '关联关系描述',
-                            hint: '例如：导师、宿敌、挚友',
-                            border: const OutlineInputBorder(),
-                            isDense: true,
+                        Expanded(
+                          child: DropdownButtonFormField<WorldPersonGender>(
+                            value: _gender,
+                            items: const <DropdownMenuItem<WorldPersonGender>>[
+                              DropdownMenuItem(value: WorldPersonGender.male, child: FitText('男')),
+                              DropdownMenuItem(value: WorldPersonGender.female, child: FitText('女')),
+                              DropdownMenuItem(value: WorldPersonGender.other, child: FitText('其他')),
+                            ],
+                            onChanged: (v) => setState(() => _gender = v ?? WorldPersonGender.other),
+                            decoration: const InputDecoration(labelText: '性别', border: OutlineInputBorder(), isDense: true),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _ageController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: '年龄', hintText: '例如：24', border: OutlineInputBorder(), isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<WorldPersonStatus>(
+                            value: _status,
+                            items: const <DropdownMenuItem<WorldPersonStatus>>[
+                              DropdownMenuItem(value: WorldPersonStatus.normal, child: FitText('正常')),
+                              DropdownMenuItem(value: WorldPersonStatus.dead, child: FitText('死亡')),
+                            ],
+                            onChanged: (v) => setState(() => _status = v ?? WorldPersonStatus.normal),
+                            decoration: const InputDecoration(labelText: '状态', border: OutlineInputBorder(), isDense: true),
+                          ),
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _relationTargetId,
+                      items: <DropdownMenuItem<String>>[
+                        const DropdownMenuItem<String>(value: null, child: FitText('无人物关联')),
+                        ...widget.availableEntries
+                            .where((WorldEntry e) => e.id != widget.initialEntry?.id)
+                            .map(
+                              (WorldEntry e) => DropdownMenuItem<String>(
+                                value: e.id,
+                                child: FitText(e.name.isEmpty ? '未命名词条' : e.name),
+                              ),
+                            ),
+                      ],
+                      onChanged: (String? v) => setState(() => _relationTargetId = v),
+                      decoration: const InputDecoration(labelText: '关联其他词条', border: OutlineInputBorder(), isDense: true),
+                    ),
+                    if (_relationTargetId != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _relationController,
+                        decoration: const InputDecoration(
+                          labelText: '关联关系描述',
+                          hintText: '例如：导师、宿敌、挚友',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ],
 
                   const SizedBox(height: 8),
 
@@ -1012,95 +924,94 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
                       leading: Icon(Icons.settings_suggest_outlined, color: theme.colorScheme.primary, size: 18),
                       childrenPadding: const EdgeInsets.only(top: 4, bottom: 8),
                       children: <Widget>[
-                        FormSection(
-                          title: '匹配规则',
+                        TextField(
+                          controller: _regexController,
+                          decoration: const InputDecoration(
+                            labelText: '正则匹配规则（可选）',
+                            hintText: '例如：\\b雨夜\\b',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: <Widget>[
-                            FormTextField(
-                              draft: _draft,
-                              id: 'regex',
-                              label: '正则匹配规则（可选）',
-                              hint: '例如：\\b雨夜\\b',
-                              border: const OutlineInputBorder(),
-                              isDense: true,
+                            FilterChip(
+                              label: const FitText('大小写敏感'),
+                              selected: _caseSensitive,
+                              onSelected: (v) => setState(() => _caseSensitive = v),
                             ),
-                            AppSpacing.hMd,
-                            // 三个布尔开关是 chip 形态（不是文本 / 实体选择），
-                            // 共享层没有对应构件，保持原样。
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: <Widget>[
-                                FilterChip(
-                                  label: const FitText('大小写敏感'),
-                                  selected: _caseSensitive,
-                                  onSelected: (v) => setState(() => _caseSensitive = v),
-                                ),
-                                FilterChip(
-                                  label: const FitText('全词匹配'),
-                                  selected: _matchWholeWords,
-                                  onSelected: (v) => setState(() => _matchWholeWords = v),
-                                ),
-                                FilterChip(
-                                  label: const FitText('递归联动扫描'),
-                                  selected: _recursive,
-                                  onSelected: (v) => setState(() => _recursive = v),
-                                ),
-                              ],
+                            FilterChip(
+                              label: const FitText('全词匹配'),
+                              selected: _matchWholeWords,
+                              onSelected: (v) => setState(() => _matchWholeWords = v),
+                            ),
+                            FilterChip(
+                              label: const FitText('递归联动扫描'),
+                              selected: _recursive,
+                              onSelected: (v) => setState(() => _recursive = v),
                             ),
                           ],
                         ),
-                        FormSection(
-                          title: '触发节奏',
+                        const SizedBox(height: 12),
+                        Row(
                           children: <Widget>[
-                            // 三个数字字段仍是一行三列（layout 不变），clamp 在 _submit 里。
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: FormTextField(
-                                    draft: _draft,
-                                    id: 'order',
-                                    label: '排序',
-                                    hint: '越小越靠前',
-                                    keyboardType: TextInputType.number,
-                                    border: const OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
+                            Expanded(
+                              child: TextField(
+                                controller: _orderController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: '排序',
+                                  hintText: '越小越靠前',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                                AppSpacing.wSm,
-                                Expanded(
-                                  child: FormTextField(
-                                    draft: _draft,
-                                    id: 'cooldown',
-                                    label: '冷却轮数',
-                                    hint: '触发后静默轮数',
-                                    keyboardType: TextInputType.number,
-                                    border: const OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                ),
-                                AppSpacing.wSm,
-                                Expanded(
-                                  child: FormTextField(
-                                    draft: _draft,
-                                    id: 'delay',
-                                    label: '延迟轮数',
-                                    hint: '提及后延迟触发',
-                                    keyboardType: TextInputType.number,
-                                    border: const OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                            AppSpacing.hMd,
-                            FormEntitySelect(
-                              draft: _draft,
-                              id: 'decorator',
-                              label: '激活装饰符',
-                              options: _decoratorOptions,
-                              onChanged: (_) => setState(() {}),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _cooldownController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: '冷却轮数',
+                                  hintText: '触发后静默轮数',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _delayController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: '延迟轮数',
+                                  hintText: '提及后延迟触发',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          value: _decorator,
+                          items: const <DropdownMenuItem<String>>[
+                            DropdownMenuItem<String>(value: 'none', child: FitText('正常激活')),
+                            DropdownMenuItem<String>(value: 'activate', child: FitText('强制常驻激活（跳过冷却）')),
+                            DropdownMenuItem<String>(value: 'dont_activate', child: FitText('禁止激活')),
+                          ],
+                          onChanged: (String? v) => setState(() => _decorator = v ?? 'none'),
+                          decoration: const InputDecoration(
+                            labelText: '激活装饰符',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
                         ),
                       ],
                     ),

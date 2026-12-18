@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
 
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/widgets/fit_text.dart';

@@ -1,18 +1,10 @@
-import '../utils/conversation_sort.dart';
 import '../utils/message_processor.dart';
 import 'llm_model_config.dart';
 import 'llm_provider_config.dart';
 import 'prompt_strategy.dart';
-import 'quick_reply.dart';
 
-/// 底部提示（SnackBar）的默认停留时长（毫秒）。
-///
-/// 1 秒读不完一句中文提示，短于 2~4 秒的提示等于没提示（审计 3.5 / 4.3）。
-/// 这里是**默认值的唯一来源**：AppSettings.empty()、fromJson 兜底、
-/// SettingsService 读盘兜底、以及「清空数据」后的重置都引用它。
-/// 注意 utils/ui_feedback.dart 的 kDefaultSnackDuration 必须与它一致
-/// （那边是 UI 侧兜底，不反向依赖模型层）。
-const int kDefaultSnackDurationMs = 4000;
+import '../services/secret_store.dart';
+import 'quick_reply.dart';
 
 class AppSettings {
   const AppSettings({
@@ -35,11 +27,10 @@ class AppSettings {
     required this.promptStrategy,
     required this.requireAuthForArchive,
     required this.requireAuthForApp,
-    required this.developerOptionsUnlocked,
     required this.requireNameToDelete,
     required this.allowDeleteMessage,
     required this.autoBackup,
-    this.splashAnimation = 'logoDraw',
+    required this.showSplashAnimation,
     this.autoOpenLastChat = false,
     this.unboundedModelList = false,
     this.fontSizeStep = 0,
@@ -56,13 +47,21 @@ class AppSettings {
     this.regexRules = const <RegexRule>[],
     required this.appIcon,
     required this.snackDurationMs,
+    required this.sherpaModelSource,
+    this.sherpaCustomBaseUrl,
+    required this.sherpaModelReady,
+    this.sherpaModelPath,
+    required this.selectedVoiceModelId,
     required this.accentMode,
     this.customAccentColor,
+    required this.paletteKey,
+    this.customCanvasColor,
+    this.customGlassColor,
+    required this.voiceInputEnabled,
     required this.ttsEnabled,
     this.ttsGlobalSeed,
     this.ttsQuoteOnly = true,
     this.showParenButton = true,
-    this.showUploadButton = true,
     this.showMessageAvatar = true,
     this.showMessageRetry = true,
     this.showMessageCopy = true,
@@ -72,10 +71,12 @@ class AppSettings {
     this.bgmSizeLimitUnlocked = false,
     required this.chatMaskStrength,
     this.chatBubbleOpacity = 100,
+    this.chatBackgroundRef = '',
     this.halfScreenChat = false,
     bool dynamicHalfScreen = false,
     this.maxContextMessages = 120,
     this.maxContextTokens = 8000,
+    this.autoCompactContext = true,
     this.temperature = 0.7,
     this.frequencyPenalty = 0.0,
     this.presencePenalty = 0.0,
@@ -94,14 +95,13 @@ class AppSettings {
     this.activeModelId = LlmModelConfig.defaultId,
     this.providers = const <LlmProviderConfig>[],
     this.models = const <LlmModelConfig>[],
-    this.conversationSortMode = kDefaultConversationSortMode,
   })  : _dynamicHalfScreen = dynamicHalfScreen,
         _simpleModelMode = simpleModelMode;
 
   factory AppSettings.empty() {
     return AppSettings(
       provider: LlmProviderConfig.defaultProviderType,
-      themeMode: 'system',
+      themeMode: 'dark',
       baseUrl: '',
       apiKey: '',
       selectedModel: '',
@@ -115,11 +115,10 @@ class AppSettings {
       promptStrategy: PromptStrategy.defaults(),
       requireAuthForArchive: false,
       requireAuthForApp: false,
-    developerOptionsUnlocked: false,
       requireNameToDelete: true,
       allowDeleteMessage: false,
       autoBackup: true,
-      splashAnimation: 'logoDraw',
+      showSplashAnimation: true,
       autoOpenLastChat: false,
       unboundedModelList: false,
       fontSizeStep: 0,
@@ -134,14 +133,22 @@ class AppSettings {
       enableRegexReplacement: true,
       regexRules: <RegexRule>[],
       appIcon: 'default',
-      snackDurationMs: kDefaultSnackDurationMs,
+      snackDurationMs: 1000,
+      sherpaModelSource: 'auto',
+      sherpaCustomBaseUrl: null,
+      sherpaModelReady: false,
+      sherpaModelPath: null,
+      selectedVoiceModelId: 'sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23',
       accentMode: 'auto',
       customAccentColor: null,
+      paletteKey: 'graphite',
+      customCanvasColor: null,
+      customGlassColor: null,
+      voiceInputEnabled: false,
       ttsEnabled: false,
       ttsGlobalSeed: null,
       ttsQuoteOnly: true,
       showParenButton: true,
-      showUploadButton: true,
       showMessageAvatar: true,
       showMessageRetry: true,
       showMessageCopy: true,
@@ -170,7 +177,6 @@ class AppSettings {
       deepseekThinkingEnabled: true,
       deepseekThinkingEffort: 'high',
       simpleModelMode: true,
-      conversationSortMode: kDefaultConversationSortMode,
       activeModelId: LlmModelConfig.defaultId,
       providers: <LlmProviderConfig>[LlmProviderConfig.defaultConfig()],
       models: <LlmModelConfig>[LlmModelConfig.defaultConfig()],
@@ -203,19 +209,13 @@ class AppSettings {
   /// （角色卡形象、TA 形象、社区头像），想剪成什么比例就剪什么比例。默认关闭。
   ///
   /// 由「高级 → 命令」输入 `freeimage` 打开设置页切换。裁剪层通过
-  /// `FreeImageCrop.bind` 读这里，不存副本（见 lib/widgets/card_crop_page.dart）。
+  /// `FreeImageCrop.bind` 读这里，不存副本（见 lib/island_app/widgets/card_crop_page.dart）。
   final bool freeImageCrop;
 
   final String baseUrl;
   final String apiKey;
   final String selectedModel;
   final bool completedOobe;
-
-  /// 已经释放过的预置清单版本号（0 = 从未释放）。
-  ///
-  /// 用版本号而不是布尔：清单里的卡换了内容，版本 +1，下次启动/完成引导时
-  /// 会补释放缺的那几张 —— 布尔标记会让「换卡」永远不生效（踩过）。
-  /// 同 id 的卡仍然跳过，不会覆盖用户改过的内容。
   final bool autoSummaryPrompt;
   final int summaryTurnInterval;
 
@@ -239,12 +239,6 @@ class AppSettings {
   final bool requireAuthForArchive;
   final bool requireAuthForApp;
 
-  /// 是否已解锁「开发者选项」（在关于页连点版本号 10 次）。
-  ///
-  /// 默认关闭：开发者选项里有命令控制台与「清空全部数据」这类操作，
-  /// 不该让普通用户顺手点进去。解锁状态跟着设置一起存/备份。
-  final bool developerOptionsUnlocked;
-
   /// 删除前是否强制输入完整名称。
   /// 开启时：输入对应名称（角色名 / 世界名 / 对话角色名 / 群成员名）→ 5 秒滚动确认（可反悔）。
   /// 关闭时：改为长按右下角按钮 5 秒删除（滚动同步进行）。对四类可归档实体统一生效。
@@ -258,13 +252,7 @@ class AppSettings {
   final bool autoBackup;
 
   /// 是否播放启动开屏动画。
-  /// 开场动画 id（见 `pages/splash/splash_animations.dart` 的 kSplashAnimations）。
-  ///
-  /// 存 id 而不是布尔：换一种动画不需要改数据结构和迁移。未知 id 会回退到默认。
-  final String splashAnimation;
-
-  /// 兼容旧调用点：是否要播开场动画（`none` = 关）。
-  bool get showSplashAnimation => splashAnimation != 'none';
+  final bool showSplashAnimation;
 
   /// 打开应用时是否**自动回到上一次打开的那场会话**（续玩型）。
   ///
@@ -331,6 +319,21 @@ class AppSettings {
   final String appIcon;
   final int snackDurationMs;
 
+  /// 语音识别模型来源偏好：'auto' | 'modelscope' | 'github' | 'custom'。
+  /// 'auto' 才会探测并回退；其余为严格单选，失败直接报错。
+  final String sherpaModelSource;
+
+  /// 自定义模型服务器根地址（source 为 'custom' 时生效）。
+  final String? sherpaCustomBaseUrl;
+
+  /// 模型是否已下载就绪（本地存在可用模型）。
+  final bool sherpaModelReady;
+
+  /// 已下载模型的本地目录路径。
+  final String? sherpaModelPath;
+
+  /// 当前选中的语音识别模型 id。
+  final String selectedVoiceModelId;
 
   /// 强调色（莫奈取色）模式：'auto' 跟随系统/角色卡；'custom' 使用自定义色。
   final String accentMode;
@@ -338,6 +341,17 @@ class AppSettings {
   /// 自定义强调色（ARGB 整数），仅当 [accentMode] 为 'custom' 时生效。
   final int? customAccentColor;
 
+  /// 界面配色预设 key（见 AppPalette.presets），'custom' 表示自定义。
+  final String paletteKey;
+
+  /// 自定义画布底色（ARGB 整数），仅当 [paletteKey] 为 'custom' 时生效。
+  final int? customCanvasColor;
+
+  /// 自定义玻璃底色（ARGB 整数），仅当 [paletteKey] 为 'custom' 时生效。
+  final int? customGlassColor;
+
+  /// 是否启用离线语音输入（STT）。关闭时聊天输入框不显示麦克风按钮。
+  final bool voiceInputEnabled;
 
   /// 是否启用端侧语音合成（TTS）。
   final bool ttsEnabled;
@@ -351,11 +365,6 @@ class AppSettings {
 
   /// 聊天输入框旁是否显示「添加括号」按钮（点击在末尾追加（）并把光标置于中间）。
   final bool showParenButton;
-
-  /// 聊天输入栏是否显示「上传文件」按钮。
-  ///
-  /// 默认开启；关掉后只是隐藏入口，已发送消息里的附件照常显示。
-  final bool showUploadButton;
 
   /// 对方气泡左上角是否显示角色头像（配合 TTS 朗读按钮，群聊中用于区分发言者）。
   final bool showMessageAvatar;
@@ -386,16 +395,17 @@ class AppSettings {
   /// 100 完全不透明（默认）；数值越小气泡越透明、背景透出越多。
   final int chatBubbleOpacity;
 
+  /// 自定义聊天背景图（[ImageStorage] 的图片引用）。
+  ///
+  /// 空串 = 跟随角色卡立绘（默认）；非空 = 聊天页背景优先用这张图，
+  /// 所有会话通用，群聊的多立绘拼贴也会被替换。
+  final String chatBackgroundRef;
+
   /// 半屏聊天：开启后聊天记录只显示在页面下半部分，
   /// 上半部分留空以便查看背景，两者之间以渐变过渡衔接。
   final bool halfScreenChat;
 
   /// 半屏动态自适应滚动：向上翻看历史消息时自动展开为全屏，向下滑动或滚到底部时自动收敛回半屏。
-  /// 旧名「滚动时自动全半屏」。
-  ///
-  /// 自动跟随滚动切换布局的行为已按审计删除（滚动不该改变界面结构）；
-  /// 这个开关现在只决定**聊天顶栏是否显示「展开为全屏」按钮**。
-  /// key 名称保留是为了不丢老用户的持久化值。
   final bool? _dynamicHalfScreen;
   bool get dynamicHalfScreen => _dynamicHalfScreen ?? false;
 
@@ -406,6 +416,11 @@ class AppSettings {
   /// 单次请求历史消息的 token 预算（精确逐条裁剪），0 表示不限制。
   /// 用当前模型的 tokenizer 估算，从最新往最老逐条累积，超出即裁掉更早消息。
   final int maxContextTokens;
+
+  /// 超出上下文预算时，把被裁掉的旧消息压成摘要再带上（默认开）。
+  ///
+  /// 关掉时旧消息就是直接丢掉：省一次模型调用，但剧情会断层。
+  final bool autoCompactContext;
 
   /// 采样温度。值越高越随机，越低越确定。默认 0.7。
   final double temperature;
@@ -456,13 +471,6 @@ class AppSettings {
   final bool? _simpleModelMode;
   bool get simpleModelMode => _simpleModelMode ?? true;
 
-  /// 会话列表的排序方式。默认「最近更新，新的在上」。
-  ///
-  /// 存的是枚举名的字符串（`recentFirst` / `recentLast` / `manual`），由
-  /// `SettingsService._writeSpec` 按 text 写入。读的时候走
-  /// `conversationSortModeFromName`，未知值退回默认，不抛错。
-  final ConversationSortMode conversationSortMode;
-
   /// 当前激活生效的模型 ID（默认指向 DNAAPP.MODELSETTING.MODEL.DEFAULT）。
   final String activeModelId;
 
@@ -481,7 +489,8 @@ class AppSettings {
       'enableCommunity': enableCommunity,
       'freeImageCrop': freeImageCrop,
       'baseUrl': baseUrl,
-      'apiKey': apiKey,
+      // 导出/备份里放明文：密文换机解不开，等于把 Key 弄丢。
+      'apiKey': SecretStore.unprotect(apiKey),
       'selectedModel': selectedModel,
       'completedOobe': completedOobe,
       'autoSummaryPrompt': autoSummaryPrompt,
@@ -493,11 +502,10 @@ class AppSettings {
       'promptStrategy': promptStrategy.toJson(),
       'requireAuthForArchive': requireAuthForArchive,
       'requireAuthForApp': requireAuthForApp,
-      'developerOptionsUnlocked': developerOptionsUnlocked,
       'requireNameToDelete': requireNameToDelete,
       'allowDeleteMessage': allowDeleteMessage,
       'autoBackup': autoBackup,
-      'splashAnimation': splashAnimation,
+      'showSplashAnimation': showSplashAnimation,
       'autoOpenLastChat': autoOpenLastChat,
       'unboundedModelList': unboundedModelList,
       'fontSizeStep': fontSizeStep,
@@ -514,13 +522,21 @@ class AppSettings {
       'regexRules': regexRules.map((RegexRule r) => r.toJson()).toList(),
       'appIcon': appIcon,
       'snackDurationMs': snackDurationMs,
-                'accentMode': accentMode,
+      'sherpaModelSource': sherpaModelSource,
+      'sherpaCustomBaseUrl': sherpaCustomBaseUrl,
+      'sherpaModelReady': sherpaModelReady,
+      'sherpaModelPath': sherpaModelPath,
+      'selectedVoiceModelId': selectedVoiceModelId,
+      'accentMode': accentMode,
       'customAccentColor': customAccentColor,
-        'ttsEnabled': ttsEnabled,
+      'paletteKey': paletteKey,
+      'customCanvasColor': customCanvasColor,
+      'customGlassColor': customGlassColor,
+      'voiceInputEnabled': voiceInputEnabled,
+      'ttsEnabled': ttsEnabled,
       'ttsGlobalSeed': ttsGlobalSeed,
       'ttsQuoteOnly': ttsQuoteOnly,
       'showParenButton': showParenButton,
-      'showUploadButton': showUploadButton,
       'showMessageAvatar': showMessageAvatar,
       'showMessageRetry': showMessageRetry,
       'showMessageCopy': showMessageCopy,
@@ -530,10 +546,12 @@ class AppSettings {
       'bgmSizeLimitUnlocked': bgmSizeLimitUnlocked,
       'chatMaskStrength': chatMaskStrength,
       'chatBubbleOpacity': chatBubbleOpacity,
+      'chatBackgroundRef': chatBackgroundRef,
       'halfScreenChat': halfScreenChat,
       'dynamicHalfScreen': dynamicHalfScreen,
       'maxContextMessages': maxContextMessages,
       'maxContextTokens': maxContextTokens,
+      'autoCompactContext': autoCompactContext,
       'temperature': temperature,
       'frequencyPenalty': frequencyPenalty,
       'presencePenalty': presencePenalty,
@@ -551,7 +569,6 @@ class AppSettings {
       'deepseekThinkingEnabled': deepseekThinkingEnabled,
       'deepseekThinkingEffort': deepseekThinkingEffort,
       'simpleModelMode': simpleModelMode,
-      'conversationSortMode': conversationSortMode.name,
       'activeModelId': activeModelId,
       'providers': providers.map((LlmProviderConfig p) => p.toJson()).toList(),
       'models': models.map((LlmModelConfig m) => m.toJson()).toList(),
@@ -567,7 +584,7 @@ class AppSettings {
     return AppSettings(
       provider:
           (json['provider'] as String?) ?? LlmProviderConfig.defaultProviderType,
-      themeMode: (json['themeMode'] as String?) ?? 'system',
+      themeMode: (json['themeMode'] as String?) ?? 'dark',
       fontFamilyMode: (json['fontFamilyMode'] as String?) ?? 'system',
       chatInputStyle: (json['chatInputStyle'] as String?) ?? 'capsule',
       enableCommunity: (json['enableCommunity'] as bool?) ?? true,
@@ -586,14 +603,10 @@ class AppSettings {
       promptStrategy: promptStrategy,
       requireAuthForArchive: (json['requireAuthForArchive'] as bool?) ?? false,
       requireAuthForApp: (json['requireAuthForApp'] as bool?) ?? false,
-      developerOptionsUnlocked:
-          (json['developerOptionsUnlocked'] as bool?) ?? false,
       requireNameToDelete: (json['requireNameToDelete'] as bool?) ?? true,
       allowDeleteMessage: (json['allowDeleteMessage'] as bool?) ?? false,
       autoBackup: (json['autoBackup'] as bool?) ?? true,
-      splashAnimation:
-          (json['splashAnimation'] as String?) ??
-          ((json['showSplashAnimation'] as bool?) == false ? 'none' : 'logoDraw'),
+      showSplashAnimation: (json['showSplashAnimation'] as bool?) ?? true,
       autoOpenLastChat: (json['autoOpenLastChat'] as bool?) ?? false,
       unboundedModelList: (json['unboundedModelList'] as bool?) ?? false,
       fontSizeStep: (json['fontSizeStep'] as int?) ?? 0,
@@ -614,15 +627,23 @@ class AppSettings {
               .toList() ??
           <RegexRule>[],
       appIcon: (json['appIcon'] as String?) ?? 'default',
-      snackDurationMs:
-          (json['snackDurationMs'] as int?) ?? kDefaultSnackDurationMs,
+      snackDurationMs: (json['snackDurationMs'] as int?) ?? 1000,
+      sherpaModelSource: (json['sherpaModelSource'] as String?) ?? 'auto',
+      sherpaCustomBaseUrl: json['sherpaCustomBaseUrl'] as String?,
+      sherpaModelReady: (json['sherpaModelReady'] as bool?) ?? false,
+      sherpaModelPath: json['sherpaModelPath'] as String?,
+      selectedVoiceModelId:
+          (json['selectedVoiceModelId'] as String?) ?? 'sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23',
       accentMode: (json['accentMode'] as String?) ?? 'auto',
       customAccentColor: json['customAccentColor'] as int?,
+      paletteKey: (json['paletteKey'] as String?) ?? 'graphite',
+      customCanvasColor: json['customCanvasColor'] as int?,
+      customGlassColor: json['customGlassColor'] as int?,
+      voiceInputEnabled: (json['voiceInputEnabled'] as bool?) ?? false,
       ttsEnabled: (json['ttsEnabled'] as bool?) ?? false,
       ttsGlobalSeed: json['ttsGlobalSeed'] as int?,
       ttsQuoteOnly: (json['ttsQuoteOnly'] as bool?) ?? true,
       showParenButton: (json['showParenButton'] as bool?) ?? true,
-      showUploadButton: (json['showUploadButton'] as bool?) ?? true,
       showMessageAvatar: (json['showMessageAvatar'] as bool?) ?? true,
       showMessageRetry: (json['showMessageRetry'] as bool?) ?? true,
       showMessageCopy: (json['showMessageCopy'] as bool?) ?? true,
@@ -632,10 +653,12 @@ class AppSettings {
       bgmSizeLimitUnlocked: (json['bgmSizeLimitUnlocked'] as bool?) ?? false,
       chatMaskStrength: (json['chatMaskStrength'] as int?) ?? 75,
       chatBubbleOpacity: (json['chatBubbleOpacity'] as int?) ?? 100,
+      chatBackgroundRef: (json['chatBackgroundRef'] as String?) ?? '',
       halfScreenChat: (json['halfScreenChat'] as bool?) ?? false,
       dynamicHalfScreen: (json['dynamicHalfScreen'] as bool?) ?? false,
       maxContextMessages: (json['maxContextMessages'] as int?) ?? 120,
       maxContextTokens: (json['maxContextTokens'] as int?) ?? 8000,
+      autoCompactContext: (json['autoCompactContext'] as bool?) ?? true,
       temperature: (json['temperature'] as num?)?.toDouble() ?? 0.7,
       frequencyPenalty: (json['frequencyPenalty'] as num?)?.toDouble() ?? 0.0,
       presencePenalty: (json['presencePenalty'] as num?)?.toDouble() ?? 0.0,
@@ -645,10 +668,6 @@ class AppSettings {
       repetitionPenalty: (json['repetitionPenalty'] as num?)?.toDouble() ?? 1.0,
       repetitionPenaltySlope:
           (json['repetitionPenaltySlope'] as num?)?.toDouble() ?? 0.0,
-      // 此前漏读 loreStickyRounds（toJson 写了、fromJson 不读），于是
-      // 「从备份还原」会把「词条命中后持续几轮」重置成默认 3。补上，并由
-      // test/settings_spec_test.dart 的「toJson/fromJson 往返完备」守住。
-      loreStickyRounds: (json['loreStickyRounds'] as int?) ?? 3,
       loreMaxEntries: (json['loreMaxEntries'] as int?) ?? 8,
       loreBudgetTokens: (json['loreBudgetTokens'] as int?) ?? 0,
       quickReplies: (json['quickReplies'] as List?)
@@ -662,9 +681,6 @@ class AppSettings {
       deepseekThinkingEffort:
           (json['deepseekThinkingEffort'] as String?) ?? 'high',
       simpleModelMode: (json['simpleModelMode'] as bool?) ?? true,
-      conversationSortMode: conversationSortModeFromName(
-        json['conversationSortMode'] as String?,
-      ),
       activeModelId:
           (json['activeModelId'] as String?) ?? LlmModelConfig.defaultId,
       providers: (json['providers'] as List<dynamic>?)
@@ -711,11 +727,10 @@ class AppSettings {
     PromptStrategy? promptStrategy,
     bool? requireAuthForArchive,
     bool? requireAuthForApp,
-    bool? developerOptionsUnlocked,
     bool? requireNameToDelete,
     bool? allowDeleteMessage,
     bool? autoBackup,
-    String? splashAnimation,
+    bool? showSplashAnimation,
     bool? autoOpenLastChat,
     bool? unboundedModelList,
     int? fontSizeStep,
@@ -732,13 +747,21 @@ class AppSettings {
     List<RegexRule>? regexRules,
     String? appIcon,
     int? snackDurationMs,
+    String? sherpaModelSource,
+    String? sherpaCustomBaseUrl,
+    bool? sherpaModelReady,
+    String? sherpaModelPath,
+    String? selectedVoiceModelId,
     String? accentMode,
     int? customAccentColor,
+    String? paletteKey,
+    int? customCanvasColor,
+    int? customGlassColor,
+    bool? voiceInputEnabled,
     bool? ttsEnabled,
     int? ttsGlobalSeed,
     bool? ttsQuoteOnly,
     bool? showParenButton,
-    bool? showUploadButton,
     bool? showMessageAvatar,
     bool? showMessageRetry,
     bool? showMessageCopy,
@@ -748,10 +771,12 @@ class AppSettings {
     bool? bgmSizeLimitUnlocked,
     int? chatMaskStrength,
     int? chatBubbleOpacity,
+    String? chatBackgroundRef,
     bool? halfScreenChat,
     bool? dynamicHalfScreen,
     int? maxContextMessages,
     int? maxContextTokens,
+    bool? autoCompactContext,
     double? temperature,
     double? frequencyPenalty,
     double? presencePenalty,
@@ -767,7 +792,6 @@ class AppSettings {
     bool? deepseekThinkingEnabled,
     String? deepseekThinkingEffort,
     bool? simpleModelMode,
-    ConversationSortMode? conversationSortMode,
     String? activeModelId,
     List<LlmProviderConfig>? providers,
     List<LlmModelConfig>? models,
@@ -792,12 +816,10 @@ class AppSettings {
       promptStrategy: promptStrategy ?? this.promptStrategy,
       requireAuthForArchive: requireAuthForArchive ?? this.requireAuthForArchive,
       requireAuthForApp: requireAuthForApp ?? this.requireAuthForApp,
-      developerOptionsUnlocked:
-          developerOptionsUnlocked ?? this.developerOptionsUnlocked,
       requireNameToDelete: requireNameToDelete ?? this.requireNameToDelete,
       allowDeleteMessage: allowDeleteMessage ?? this.allowDeleteMessage,
       autoBackup: autoBackup ?? this.autoBackup,
-      splashAnimation: splashAnimation ?? this.splashAnimation,
+      showSplashAnimation: showSplashAnimation ?? this.showSplashAnimation,
       autoOpenLastChat: autoOpenLastChat ?? this.autoOpenLastChat,
       unboundedModelList: unboundedModelList ?? this.unboundedModelList,
       fontSizeStep: fontSizeStep ?? this.fontSizeStep,
@@ -816,13 +838,21 @@ class AppSettings {
       regexRules: regexRules ?? this.regexRules,
       appIcon: appIcon ?? this.appIcon,
       snackDurationMs: snackDurationMs ?? this.snackDurationMs,
+      sherpaModelSource: sherpaModelSource ?? this.sherpaModelSource,
+      sherpaCustomBaseUrl: sherpaCustomBaseUrl ?? this.sherpaCustomBaseUrl,
+      sherpaModelReady: sherpaModelReady ?? this.sherpaModelReady,
+      sherpaModelPath: sherpaModelPath ?? this.sherpaModelPath,
+      selectedVoiceModelId: selectedVoiceModelId ?? this.selectedVoiceModelId,
       accentMode: accentMode ?? this.accentMode,
       customAccentColor: customAccentColor ?? this.customAccentColor,
+      paletteKey: paletteKey ?? this.paletteKey,
+      customCanvasColor: customCanvasColor ?? this.customCanvasColor,
+      customGlassColor: customGlassColor ?? this.customGlassColor,
+      voiceInputEnabled: voiceInputEnabled ?? this.voiceInputEnabled,
       ttsEnabled: ttsEnabled ?? this.ttsEnabled,
       ttsGlobalSeed: ttsGlobalSeed ?? this.ttsGlobalSeed,
       ttsQuoteOnly: ttsQuoteOnly ?? this.ttsQuoteOnly,
       showParenButton: showParenButton ?? this.showParenButton,
-      showUploadButton: showUploadButton ?? this.showUploadButton,
       showMessageAvatar: showMessageAvatar ?? this.showMessageAvatar,
       showMessageRetry: showMessageRetry ?? this.showMessageRetry,
       showMessageCopy: showMessageCopy ?? this.showMessageCopy,
@@ -832,10 +862,12 @@ class AppSettings {
       bgmSizeLimitUnlocked: bgmSizeLimitUnlocked ?? this.bgmSizeLimitUnlocked,
       chatMaskStrength: chatMaskStrength ?? this.chatMaskStrength,
       chatBubbleOpacity: chatBubbleOpacity ?? this.chatBubbleOpacity,
+      chatBackgroundRef: chatBackgroundRef ?? this.chatBackgroundRef,
       halfScreenChat: halfScreenChat ?? this.halfScreenChat,
       dynamicHalfScreen: dynamicHalfScreen ?? this.dynamicHalfScreen,
       maxContextMessages: maxContextMessages ?? this.maxContextMessages,
       maxContextTokens: maxContextTokens ?? this.maxContextTokens,
+      autoCompactContext: autoCompactContext ?? this.autoCompactContext,
       temperature: temperature ?? this.temperature,
       frequencyPenalty: frequencyPenalty ?? this.frequencyPenalty,
       presencePenalty: presencePenalty ?? this.presencePenalty,
@@ -854,28 +886,9 @@ class AppSettings {
       deepseekThinkingEffort:
           deepseekThinkingEffort ?? this.deepseekThinkingEffort,
       simpleModelMode: simpleModelMode ?? this.simpleModelMode,
-      conversationSortMode:
-          conversationSortMode ?? this.conversationSortMode,
       activeModelId: activeModelId ?? this.activeModelId,
       providers: providers ?? this.providers,
       models: models ?? this.models,
     );
   }
-
-  /// 清空自定义强调色。
-  ///
-  /// copyWith 一律用 param ?? this.param 合并，**无法表达「置空」**：
-  /// 传 null 等于「不修改」。而「切回自动取色」需要真的清掉自定义色，所以
-  /// 单开一个语义明确的入口；写通道 app_settings_patch.dart 收到 null 时调这里。
-  ///
-  /// 这里借 fromJson 只为「保留其余 81 个字段、改 1 个」，
-  /// 由 settings_spec_test 的往返测试保证它不会吃掉别的字段。
-  AppSettings clearCustomAccentColor() => AppSettings.fromJson(
-        <String, dynamic>{...toJson(), 'customAccentColor': null},
-      );
-
-  /// 清空 TTS 全局随机种子。理由同 [clearCustomAccentColor]。
-  AppSettings clearTtsGlobalSeed() => AppSettings.fromJson(
-        <String, dynamic>{...toJson(), 'ttsGlobalSeed': null},
-      );
 }

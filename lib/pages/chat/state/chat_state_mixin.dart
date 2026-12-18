@@ -1,10 +1,7 @@
-part of '../chat_surface.dart';
+part of '../../chat_page.dart';
 
-mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
+mixin ChatStateMixin on State<ChatConversationView>, WidgetsBindingObserver {
   final TextEditingController _inputController = TextEditingController();
-
-  /// 待发送附件草稿（输入区加/删，回溯时回填；发送后清空）。
-  final AttachmentDraft _attachmentDraft = AttachmentDraft();
   final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
   // 记录上一次键盘是否处于展开状态，用于检测「键盘被收起」的时刻
@@ -97,13 +94,18 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
     // 记录当前 accent 设置，用于检测设置页切换后实时刷新聊天页取色。
     _lastAccentMode = widget.controller.settings.accentMode;
     _lastCustomAccentColor = widget.controller.settings.customAccentColor;
-    widget.controller.settingsChanges.addListener(_onSettingsChanged);
-    // 单聊与群聊一起查：会话类型由数据说了算，不由调用方传进来的 isGroup 猜。
-    // 之前只在 widget.isGroup 为真时才查群聊列表，于是「搜索页点进群聊」
-    // （不传 isGroup）会查不到，落到下面那个空壳 Conversation 上 —— 而空壳的
-    // isGroup 是 false，后续任何一次写回都会把真实群聊覆盖成单聊。
-    final Conversation? existing =
-        widget.controller.getConversationById(widget.conversationId);
+    widget.controller.addListener(_onSettingsChanged);
+    Conversation? existing;
+    if (widget.isGroup) {
+      existing = widget.controller.getGroupById(widget.conversationId);
+    } else {
+      for (final Conversation c in widget.controller.conversations) {
+        if (c.id == widget.conversationId) {
+          existing = c;
+          break;
+        }
+      }
+    }
     _conversation = existing ??
         Conversation(
           id: widget.conversationId,
@@ -120,7 +122,6 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
           memberTaIds: const <String>[],
           activeTaId: null,
         );
-    _hydrateThoughtsFromConversation();
     _ensureGroupDefaults();
     _ensureOpeningMessage();
 
@@ -149,26 +150,10 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
     });
   }
 
-  /// 把库里存的思考回填到内存表。
-  ///
-  /// 进聊天页 / 恢复快照时调用一次。以前思考只活在 `_thoughtsByMessageId` 里，
-  /// 离开页面即丢，「查看思考」对历史消息永远不出现；落库之后历史消息也点得开。
-  ///
-  /// **只在初始化时清空重建**：流式生成中途调它会把正在累计的思考冲掉。
-  void _hydrateThoughtsFromConversation() {
-    _thoughtsByMessageId.clear();
-    for (final ConversationMessage m in _conversation.messages) {
-      final String thought = m.thought.trim();
-      if (thought.isEmpty) continue;
-      _thoughtsByMessageId[m.id] = ThoughtEntry(text: thought);
-    }
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.controller.settingsChanges.removeListener(_onSettingsChanged);
-    _attachmentDraft.dispose();
+    widget.controller.removeListener(_onSettingsChanged);
     _inputController.dispose();
     _inputFocusNode.dispose();
     _scrollController.dispose();
@@ -207,20 +192,17 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    // 策略（失焦即暂停 / 回前台恢复）由 bgmActionForLifecycle 单一处决定，
-    // 这里只做分发 —— 不要在调用点自行判断状态，那条路已经被改错过两次。
-    switch (bgmActionForLifecycle(state)) {
-      case BgmLifecycleAction.pause:
-        BgmPlayer.instance.pause();
-      case BgmLifecycleAction.resume:
-        if (_bgmEnabled && !_isGroup) {
-          final String? musicPath = _ta?.musicPath;
-          if (musicPath != null && musicPath.isNotEmpty) {
-            BgmPlayer.instance.resume();
-          }
+    // 应用切后台时暂停背景音乐，回前台恢复（若仍开启且该角色有音乐）。
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      BgmPlayer.instance.pause();
+    } else if (state == AppLifecycleState.resumed) {
+      if (_bgmEnabled && !_isGroup) {
+        final String? musicPath = _ta?.musicPath;
+        if (musicPath != null && musicPath.isNotEmpty) {
+          BgmPlayer.instance.resume();
         }
-      case BgmLifecycleAction.nothing:
-        break;
+      }
     }
   }
 
@@ -258,13 +240,15 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
 
   /// 当前单聊背景是否为 GIF 动图（是才显示「动态背景」暂停/继续菜单项）。
   bool get _bgmIsGif {
-    if (_isGroup) return false;
+    // 与聊天页取图顺序保持一致：角色卡立绘优先，没有立绘才用应用背景图兜底。
     final bool useLandscape = MediaQuery.sizeOf(context).width >=
         MediaQuery.sizeOf(context).height;
-    final String? bgPath = useLandscape
-        ? _ta?.images['landscape']
-        : _ta?.images['portrait'];
-    if (bgPath == null || bgPath.isEmpty) return false;
+    final String? taBg =
+        useLandscape ? _ta?.images['landscape'] : _ta?.images['portrait'];
+    final String customBgRef = widget.controller.settings.chatBackgroundRef;
+    final String bgPath =
+        (taBg != null && taBg.isNotEmpty) ? taBg : customBgRef;
+    if (bgPath.isEmpty) return false;
     return bgPath.toLowerCase().endsWith('.gif');
   }
 
@@ -309,13 +293,16 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
         primary: accent,
         onPrimary: onAccent,
         primaryContainer:
-            Color.alphaBlend(accent.withValues(alpha: AppAlpha.a16), base.colorScheme.surface),
+            Color.alphaBlend(accent.withValues(alpha: 0.16), base.colorScheme.surface),
         onPrimaryContainer: accent,
       ),
     );
   }
 
   // 缓存图片 provider（跨平台：IO 走文件，Web 走 IndexedDB）
+  // 立绘/头像原图动辄 2000px 以上，直接解码会吃掉几十 MB 显存与内存；
+  // 这里统一用 ResizeImage 限制解码尺寸（取整屏最长边），
+  // 屏幕外再大的图也只按显示尺寸解码。
   ImageProvider? _getCachedImage(String path) {
     if (!_imageCache.containsKey(path)) {
       final ImageProvider? provider =
@@ -323,28 +310,21 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
       if (provider == null) {
         return null;
       }
-      _imageCache[path] = _limitDecodeSize(provider);
+      final ui.FlutterView view = ui.PlatformDispatcher.instance.views.first;
+      final double dpr = view.devicePixelRatio;
+      final Size logical = view.physicalSize / dpr;
+      final int maxEdge = (logical.width > logical.height
+              ? logical.width
+              : logical.height)
+          .clamp(800, 2560)
+          .round();
+      _imageCache[path] = ResizeImage.resizeIfNeeded(
+        maxEdge,
+        maxEdge,
+        provider,
+      );
     }
     return _imageCache[path];
-  }
-
-  /// 限制图片解码尺寸：立绘/头像原图动辄 2000px 以上，按原尺寸解码会吃掉
-  /// 几十 MB 内存与显存。这里按「与屏幕同向的那条边」解码 —— 屏幕外的图再大，
-  /// 也只按显示需要的尺寸解一次。
-  ///
-  /// 只限一条边是硬要求：两边都给会把**解码结果拉伸**成那个矩形，背景里的人脸
-  /// 会被横向压扁（看着像裁剪坏了）。细节见 utils/image_decode.dart。
-  ImageProvider _limitDecodeSize(ImageProvider provider) {
-    final views = WidgetsBinding.instance.platformDispatcher.views;
-    if (views.isEmpty) {
-      return provider;
-    }
-    final view = views.first;
-    final double dpr = view.devicePixelRatio;
-    if (dpr <= 0) {
-      return provider;
-    }
-    return limitDecode(provider, view.physicalSize / dpr);
   }
 
   Future<void> _ensureGroupDefaults() async {
