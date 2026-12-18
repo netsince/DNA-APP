@@ -138,6 +138,11 @@ class _TaEditorFormState extends State<TaEditorForm> {
   /// 该角色的「对话策略」覆盖；null 表示全部继承世界卡 / 全局。
   StrategyDetails? _strategyOverride;
 
+  /// 对话策略编辑器的句柄：点保存时要能把「正在编辑但还没提交」的文字一起拿走
+  /// （手机上打完字直接点保存，失焦提交不一定先发生）。
+  final GlobalKey<StrategyOverrideEditorState> _strategyKey =
+      GlobalKey<StrategyOverrideEditorState>();
+
   @override
   void initState() {
     super.initState();
@@ -289,7 +294,9 @@ class _TaEditorFormState extends State<TaEditorForm> {
           : _authorNoteController.text.trim(),
       authorNoteInterval: int.tryParse(_authorIntervalController.text.trim()) ?? 0,
       musicPath: _musicPath,
-      strategyOverride: _strategyOverride,
+      // 以编辑器里的实时内容为准：它把「已提交的值 + 框里还没提交的文字」合成一份。
+      strategyOverride: _strategyKey.currentState?.currentDetails() ??
+          _strategyOverride,
     );
   }
 
@@ -824,6 +831,7 @@ class _TaEditorFormState extends State<TaEditorForm> {
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 StrategyOverrideEditor(
+                  key: _strategyKey,
                   scope: StrategyScope.character,
                   value: _strategyOverride,
                   onChanged: (StrategyDetails? v) {

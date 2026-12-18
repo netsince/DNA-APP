@@ -157,6 +157,8 @@ mixin ChatActionsSnapshots on ChatStateMixin {
       final Map<String, dynamic> data = Map<String, dynamic>.from(snapshots[index].data);
       data['id'] = _conversation.id;
       _conversation = Conversation.fromJson(data);
+      // 快照里的思考也要跟着回来，否则恢复出来的消息点不开「查看思考」。
+      _hydrateThoughtsFromConversation();
       await widget.controller.upsertConversation(_conversation);
       if (!mounted) {
         return;

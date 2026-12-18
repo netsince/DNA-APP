@@ -347,6 +347,12 @@ class ConversationStore {
       next.add(orderedIds[cursor]);
       cursor += 1;
     }
+    // 拖拽只写「槽位表」，**不动存储顺序**。
+    //
+    // 两张表各管一件事：`dna_order` 决定记录从库里读出来的默认顺序（存储层，
+    // 由新建/导入维护）；这张槽位表决定「自由排列」这一种排法（视图层）。
+    // 拖拽只影响后者，没有理由去改库里的默认顺序 —— 改了也不会更对，反而让
+    // 「切模式 / 重启」两处状态多一个需要保持同步的地方。
     _manualOrder = next;
     await _persistManualOrder();
     _onChanged();

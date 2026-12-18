@@ -390,6 +390,86 @@ void main() {
         '返回内容为空。',
       );
     });
+
+    test('正文空、思考有货：回落成正文，并标记 usedReasoning', () {
+      final ChatCompletionResult r = parse(jsonEncode(<String, dynamic>{
+        'choices': <dynamic>[
+          <String, dynamic>{
+            'message': <String, dynamic>{
+              'content': '',
+              'reasoning_content': ' 整段回答在思考里 ',
+            }
+          }
+        ],
+        'usage': <String, dynamic>{'total_tokens': 7},
+      }));
+      expect(r.success, isTrue);
+      expect(r.content, '整段回答在思考里');
+      expect(r.usedReasoning, isTrue);
+      expect(r.totalTokens, 7, reason: '回落路径也要把 usage 带回来');
+    });
+
+    test('正文正常时 usedReasoning 为 false（不误标）', () {
+      final ChatCompletionResult r = parse(jsonEncode(<String, dynamic>{
+        'choices': <dynamic>[
+          <String, dynamic>{
+            'message': <String, dynamic>{
+              'content': '正文',
+              'reasoning_content': '思考',
+            }
+          }
+        ],
+      }));
+      expect(r.content, '正文');
+      expect(r.usedReasoning, isFalse);
+    });
+  });
+
+  group('思考字段名白名单（不止 reasoning_content）', () {
+    final provider = _ExposedOpenAi(streamClient: _RecordingClient(<int>[]));
+
+    List<LlmStreamChunk> decode(String deltaJson) =>
+        provider.decodeEvent('{"choices":[{"delta":$deltaJson}]}').chunks;
+
+    test('reasoning_content / reasoning / reasoning_text / thinking 都能识别', () {
+      for (final String key in const <String>[
+        'reasoning_content',
+        'reasoning',
+        'reasoning_text',
+        'thinking',
+      ]) {
+        final List<LlmStreamChunk> chunks = decode(
+            jsonEncode(<String, String>{key: '思考', 'content': '正文'}));
+        expect(
+          chunks.whereType<LlmReasoningChunk>().map((LlmReasoningChunk c) => c.text),
+          <String>['思考'],
+          reason: '$key 没有被当成思考字段',
+        );
+        expect(
+          chunks.whereType<LlmContentChunk>().map((LlmContentChunk c) => c.text),
+          <String>['正文'],
+        );
+      }
+    });
+
+    test('非字符串思考字段（如 {type: enabled}）被跳过而不是抛错', () {
+      final List<LlmStreamChunk> chunks =
+          decode('{"thinking":{"type":"enabled"},"content":"正文"}');
+      expect(chunks.whereType<LlmReasoningChunk>(), isEmpty);
+      expect(
+        chunks.whereType<LlmContentChunk>().map((LlmContentChunk c) => c.text),
+        <String>['正文'],
+      );
+    });
+
+    test('多个思考字段同时出现时只取第一个（不重复累计）', () {
+      final List<LlmStreamChunk> chunks = decode(
+          '{"reasoning_content":"A","reasoning":"B","content":"正文"}');
+      expect(
+        chunks.whereType<LlmReasoningChunk>().map((LlmReasoningChunk c) => c.text),
+        <String>['A'],
+      );
+    });
   });
 
   group('AnthropicProvider', () {

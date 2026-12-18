@@ -9,6 +9,7 @@ import 'pages/auth_page.dart';
 import 'pages/chat_page.dart';
 import 'state/app_controller.dart';
 import 'widgets/animated_font_scale.dart';
+import 'theme/app_localizations.dart';
 import 'theme/tokens.dart';
 import 'utils/platform_capabilities.dart';
 import 'island_app/community_preload.dart';
@@ -180,6 +181,9 @@ class _DnaAppState extends State<DnaApp> {
     return MaterialApp(
       title: 'Duet Nurturing Ally',
       debugShowCheckedModeBanner: false,
+      // 跟随系统语言：locale 不设，由 supportedLocales 决定能落到哪些语言。
+      localizationsDelegates: kLocalizationsDelegates,
+      supportedLocales: kSupportedLocales,
       themeMode: _resolveThemeMode(widget.controller.settings.themeMode),
       theme: _buildTheme(lightColorScheme, _fontFamily),
       darkTheme: _buildTheme(darkColorScheme, _fontFamily),

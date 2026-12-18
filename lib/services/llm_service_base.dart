@@ -228,23 +228,38 @@ abstract class LlmServiceBase implements LlmProvider {
     }
     final String? content = message['content'] as String?;
     if (content == null || content.trim().isEmpty) {
-      return const ChatCompletionResult(success: false, errorMessage: '返回内容为空。');
-    }
-    int? totalTokens;
-    final Object? usage = decoded['usage'];
-    if (usage is Map<String, dynamic>) {
-      final Object? t = usage['total_tokens'];
-      if (t is int) {
-        totalTokens = t;
-      } else if (t is num) {
-        totalTokens = t.toInt();
+      // 正文空、思考有货：上游把整段回答写进了 reasoning 字段（思考型模型在
+      // max_tokens 撑满或被截断时很常见）。这时如果直接报「返回内容为空」，
+      // 用户拿到的是一次白跑；回落到思考至少能把这段文字交出去。
+      //
+      // 调用方可以靠 [ChatCompletionResult.usedReasoning] 区分「这是正文」还是
+      // 「这是从思考里捞回来的」，摘要这类不能拿思考当素材的场景据此自行拒绝。
+      final String reasoning = extractReasoningText(message);
+      if (reasoning.trim().isEmpty) {
+        return const ChatCompletionResult(success: false, errorMessage: '返回内容为空。');
       }
+      return ChatCompletionResult(
+        success: true,
+        content: reasoning.trim(),
+        usedReasoning: true,
+        totalTokens: _totalTokensOf(decoded),
+      );
     }
     return ChatCompletionResult(
       success: true,
       content: content.trim(),
-      totalTokens: totalTokens,
+      totalTokens: _totalTokensOf(decoded),
     );
+  }
+
+  /// 从响应里取 `usage.total_tokens`（取不到返回 null）。
+  int? _totalTokensOf(Map<String, dynamic> decoded) {
+    final Object? usage = decoded['usage'];
+    if (usage is! Map<String, dynamic>) return null;
+    final Object? t = usage['total_tokens'];
+    if (t is int) return t;
+    if (t is num) return t.toInt();
+    return null;
   }
 
   // ---------------- 统一实现:SSE 流式管线(A3/A5/C1) ----------------
@@ -336,8 +351,31 @@ abstract class LlmServiceBase implements LlmProvider {
     }
   }
 
+  /// 从一条 delta/message 里取出思考文本。
+  ///
+  /// **字段名不止一个**：官方 DeepSeek / Qwen / GLM / Kimi 用 `reasoning_content`，
+  /// OpenRouter 与一部分中转服务用 `reasoning`，个别上游用 `reasoning_text` /
+  /// `thinking`。早先只认第一个，于是后面几种的思考被静默丢弃——正文照常，用户
+  /// 只会觉得「这次没有思考」，查起来毫无线索。
+  ///
+  /// 只认字符串：`thinking` 在请求体里是对象（`{type: enabled}`），别的上游也可能
+  /// 塞结构化数据进来，不是字符串就跳过，不抛错。
+  @protected
+  String extractReasoningText(Map<String, dynamic> node) {
+    for (final String key in const <String>[
+      'reasoning_content',
+      'reasoning',
+      'reasoning_text',
+      'thinking',
+    ]) {
+      final Object? value = node[key];
+      if (value is String && value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
   /// OpenAI 兼容 SSE 事件的通用解码:data=[DONE] 终止;
-  /// delta.content → 正文;delta.reasoning_content → 思考分片;
+  /// delta.content → 正文;delta.reasoning_content 等 → 思考分片;
   /// finish_reason=length → 追加长度上限提示(E);
   /// 畸形 JSON 静默忽略(与既有行为一致)。
   @protected
@@ -358,8 +396,8 @@ abstract class LlmServiceBase implements LlmProvider {
       final Object? delta = first['delta'];
       final List<LlmStreamChunk> chunks = <LlmStreamChunk>[];
       if (delta is Map<String, dynamic>) {
-        final Object? reasoning = delta['reasoning_content'];
-        if (reasoning is String && reasoning.isNotEmpty) {
+        final String reasoning = extractReasoningText(delta);
+        if (reasoning.isNotEmpty) {
           chunks.add(LlmReasoningChunk(reasoning));
         }
         final Object? content = delta['content'];

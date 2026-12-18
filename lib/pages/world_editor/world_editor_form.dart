@@ -106,6 +106,10 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
   /// 该世界的「叙事策略」覆盖；null 表示全部继承全局。
   StrategyDetails? _strategyOverride;
 
+  /// 叙事策略编辑器的句柄：保存时要把「正在编辑但还没提交」的文字一起拿走。
+  final GlobalKey<StrategyOverrideEditorState> _strategyKey =
+      GlobalKey<StrategyOverrideEditorState>();
+
   /// 初始快照：用来回答「有没有未保存的改动」。
   final FormDirtyBaseline _dirty = FormDirtyBaseline();
 
@@ -205,7 +209,8 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
       tags: _tags,
       forbiddenWords: _parseForbiddenWords(_forbiddenWordsController.text),
       entries: _entries,
-      strategyOverride: _strategyOverride,
+      strategyOverride: _strategyKey.currentState?.currentDetails() ??
+          _strategyOverride,
     );
   }
 
@@ -466,6 +471,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               StrategyOverrideEditor(
+                key: _strategyKey,
                 scope: StrategyScope.world,
                 value: _strategyOverride,
                 onChanged: (StrategyDetails? v) {

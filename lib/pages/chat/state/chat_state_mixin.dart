@@ -120,6 +120,7 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
           memberTaIds: const <String>[],
           activeTaId: null,
         );
+    _hydrateThoughtsFromConversation();
     _ensureGroupDefaults();
     _ensureOpeningMessage();
 
@@ -146,6 +147,21 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
         _scrollToBottom();
       }
     });
+  }
+
+  /// 把库里存的思考回填到内存表。
+  ///
+  /// 进聊天页 / 恢复快照时调用一次。以前思考只活在 `_thoughtsByMessageId` 里，
+  /// 离开页面即丢，「查看思考」对历史消息永远不出现；落库之后历史消息也点得开。
+  ///
+  /// **只在初始化时清空重建**：流式生成中途调它会把正在累计的思考冲掉。
+  void _hydrateThoughtsFromConversation() {
+    _thoughtsByMessageId.clear();
+    for (final ConversationMessage m in _conversation.messages) {
+      final String thought = m.thought.trim();
+      if (thought.isEmpty) continue;
+      _thoughtsByMessageId[m.id] = ThoughtEntry(text: thought);
+    }
   }
 
   @override

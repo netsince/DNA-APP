@@ -174,6 +174,12 @@ mixin ChatSummaryHelpers on ChatStateMixin {
       showSnack(context, result.errorMessage ?? '总结失败。');
       return;
     }
+    // 这次「总结结果」是从思考里捞回来的，不是真正的正文：把思考腔的东西当成
+    // 摘要会让整段分析跑偏，宁可让用户重来一次。
+    if (result.usedReasoning) {
+      showSnack(context, '模型只输出了思考，没有正文，请重试。');
+      return;
+    }
     await showInfoDialog(
       context: context,
       title: '范围总结结果',
@@ -268,6 +274,14 @@ mixin ChatSummaryHelpers on ChatStateMixin {
       if (mounted) {
         setState(() {});
         showSnack(context, result.errorMessage ?? '摘要失败。');
+      }
+      return;
+    }
+    // 同范围总结：思考不能当摘要素材。
+    if (result.usedReasoning) {
+      if (mounted) {
+        setState(() {});
+        showSnack(context, '模型只输出了思考，没有正文，请重试。');
       }
       return;
     }

@@ -1,5 +1,32 @@
 import 'chat_models.dart';
 
+/// 会被当成「内心独白/思考」的开标签。
+///
+/// 只认这几个：模型自带的格式五花八门，但真的按标签写思考的，基本不出这几家
+/// （` thinking` 是 DeepSeek-R1 / Qwen3 的原生格式；`<thinking>` 是不少上游和
+/// 中转服务的写法，早先漏了它，整对标签会原样漏进正文）。
+const List<String> kThoughtOpenTags = <String>[
+  '<think>',
+  '<thinking>',
+  '<analysis>',
+  '<thought>',
+];
+
+const List<String> kThoughtCloseTags = <String>[
+  '</think>',
+  '</thinking>',
+  '</analysis>',
+  '</thought>',
+];
+
+/// 开标签是否贴在流的开头（前面只允许空白）。
+///
+/// **这是「正文里提到标签」的判据。** 老逻辑在整条消息里搜开标签，于是
+/// `我会用<analysis>来组织段落` 这种正文会把后面全部吞进思考；而模型真的要
+/// 写思考时，标签一定在开头——它不可能先写正文再回头补一个思考块。
+bool _openIsAtStreamStart(String buffer, TagMatch open) =>
+    buffer.substring(0, open.index).trim().isEmpty;
+
 TagMatch? findTag(String buffer, List<String> tags) {
   final String lower = buffer.toLowerCase();
   int bestIndex = -1;
@@ -55,9 +82,16 @@ StreamParseState consumeStreamChunk({
   final StreamParseState state =
       streamStates.putIfAbsent(messageId, () => StreamParseState());
   state.buffer += chunk;
-  const List<String> openTags = <String>['<think>', '<analysis>', '<thought>'];
-  const List<String> closeTags = <String>['</think>', '</analysis>', '</thought>'];
+  const List<String> openTags = kThoughtOpenTags;
+  const List<String> closeTags = kThoughtCloseTags;
   while (state.buffer.isNotEmpty) {
+    // 已判定「这条消息不是在用标签写思考」:剩下的全是正文,不再扫描标签。
+    if (state.tagModeDisabled) {
+      state.visible += state.buffer;
+      state.bodyStarted = true;
+      state.buffer = '';
+      break;
+    }
     if (!state.inThought) {
       final TagMatch? open = findTag(state.buffer, openTags);
       if (open == null) {
@@ -66,13 +100,32 @@ StreamParseState consumeStreamChunk({
         if (tail.length == state.buffer.length) {
           break; // 整个 buffer 都可能是半个标签,等待后续 chunk。
         }
-        state.visible +=
+        final String safe =
             state.buffer.substring(0, state.buffer.length - tail.length);
+        if (safe.isNotEmpty) {
+          state.visible += safe;
+          state.bodyStarted = true;
+        }
         state.buffer = tail;
         break;
       }
+      // 第一个块必须贴着流开头;否则这段是正文里提到的标签字面量。
+      if (!state.firstBlockResolved &&
+          (state.bodyStarted || !_openIsAtStreamStart(state.buffer, open))) {
+        state.tagModeDisabled = true;
+        state.visible += state.buffer;
+        state.bodyStarted = true;
+        state.buffer = '';
+        break;
+      }
+      state.firstBlockResolved = true;
       if (open.index > 0) {
-        state.visible += state.buffer.substring(0, open.index);
+        final String prefix = state.buffer.substring(0, open.index);
+        // 开头的空白没有意义,别让气泡顶上莫名多出几个空行。
+        if (state.bodyStarted || prefix.trim().isNotEmpty) {
+          state.visible += prefix;
+          state.bodyStarted = true;
+        }
       }
       state.buffer = state.buffer.substring(open.index + open.tag.length);
       state.inThought = true;
@@ -133,10 +186,12 @@ String stripThoughtTags(String text) {
   if (text.isEmpty) {
     return text;
   }
-  const List<String> openTags = <String>['<think>', '<analysis>', '<thought>'];
-  const List<String> closeTags = <String>['</think>', '</analysis>', '</thought>'];
+  const List<String> openTags = kThoughtOpenTags;
+  const List<String> closeTags = kThoughtCloseTags;
   String buffer = text;
   bool inThought = false;
+  bool firstResolved = false;
+  bool bodyStarted = false;
   final StringBuffer out = StringBuffer();
   while (buffer.isNotEmpty) {
     if (!inThought) {
@@ -145,8 +200,17 @@ String stripThoughtTags(String text) {
         out.write(buffer);
         break;
       }
+      // 与流式解析同一套判据：第一个开标签必须贴着开头，否则这段只是正文在
+      // 谈论标签（`我会用<analysis>分段落`）。不这么做的话，发给模型的上文
+      // 会被这一段截断——比显示错更难查。
+      if (!firstResolved &&
+          (bodyStarted || !_openIsAtStreamStart(buffer, open))) {
+        return text;
+      }
+      firstResolved = true;
       if (open.index > 0) {
         out.write(buffer.substring(0, open.index));
+        bodyStarted = true;
       }
       buffer = buffer.substring(open.index + open.tag.length);
       inThought = true;
