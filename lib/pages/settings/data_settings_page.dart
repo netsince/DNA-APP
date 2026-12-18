@@ -270,7 +270,7 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
                   title: '每日自动备份',
                   subtitle: kIsWeb
                       ? '当前平台不支持'
-                      : '后台每天存一份，保留最近 5 天',
+                      : '每天一份，保留最近 5 天；可在系统的「下载 / 文件」里找到',
                   value: _autoBackup,
                   enabled: !kIsWeb,
                   onChanged: (bool v) {

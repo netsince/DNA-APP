@@ -9,6 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CHANNEL = "com.netsince.dna/app_icon"
+        private const val PUBLIC_STORAGE_CHANNEL = "com.netsince.dna/public_storage"
         private val ALIASES = listOf(
             "MainActivityDefault",
             "MainActivityAlt",
@@ -54,6 +55,37 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 } catch (e: Exception) {
                     result.error("SET_ICON_FAILED", e.message, null)
+                }
+            }
+
+        // 每日自动备份要落在用户找得到的地方：写进公共下载目录（Download/DNA/）。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PUBLIC_STORAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "publishDownload" -> {
+                        val path = call.argument<String>("path")
+                        val name = call.argument<String>("name")
+                        if (path == null || name == null) {
+                            result.error("BAD_ARGS", "path/name required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(PublicDownloads.publish(applicationContext, path, name))
+                        } catch (e: Exception) {
+                            result.error("PUBLISH_FAILED", e.message, null)
+                        }
+                    }
+                    "pruneDownloads" -> {
+                        val prefix = call.argument<String>("prefix") ?: ""
+                        val keep = call.argument<Int>("keep") ?: 5
+                        try {
+                            PublicDownloads.prune(applicationContext, prefix, keep)
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("PRUNE_FAILED", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
