@@ -55,6 +55,13 @@ class _SeededHive extends HiveService {
   Future<void> saveWorlds(List<World> worlds) async {}
   @override
   Future<void> saveConversations(List<Conversation> conversations) async {}
+  // 拖拽排序现在只重写「顺序表」，不走上面的整表保存。
+  @override
+  Future<void> saveTaOrder(List<String> orderedIds) async {}
+  @override
+  Future<void> saveWorldOrder(List<String> orderedIds) async {}
+  @override
+  Future<void> saveConversationOrder(List<String> orderedIds) async {}
 }
 
 void main() {
