@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -66,6 +66,20 @@ class TaFormController extends ChangeNotifier {
     if (state == null) return;
     state._applyTa(ta);
     _baseline = jsonEncode(state._buildCurrentTA().toJson());
+  }
+
+  /// AI 生成的内容灌进表单：保留当前 id / 图片 / 对话示例 / 音乐，其余按新内容覆盖。
+  /// 不动基线 —— 灌完算「未保存改动」，用户确认再自己点保存。
+  void fillFromAi(TA ta) {
+    final _TaEditorFormState? state = _state;
+    if (state == null) return;
+    final TA base = state._buildCurrentTA();
+    state._applyTa(ta.copyWith(
+      id: base.id,
+      images: base.images,
+      dialogueStyle: base.dialogueStyle,
+      musicPath: base.musicPath,
+    ));
   }
 
   /// 打开导出对话框（对话框的 UI 仍在表单里，外壳只负责触发）。

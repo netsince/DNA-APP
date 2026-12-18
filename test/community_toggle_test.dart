@@ -86,6 +86,10 @@ void main() {
     });
 
     testWidgets('默认（开）时底栏与侧边栏都有社区入口', (WidgetTester tester) async {
+      // 抽屉里的栏目随底栏一起长高，默认 600 高会把末尾的「社区」挤出构建范围。
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final AppController c = await boot(enableCommunity: true);
 
       await tester.pumpWidget(
@@ -112,6 +116,9 @@ void main() {
     });
 
     testWidgets('关掉社区后底栏与侧边栏都没有社区入口', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final AppController c = await boot(enableCommunity: false);
 
       await tester.pumpWidget(
@@ -148,8 +155,10 @@ void main() {
       );
       final NavigationBar bar =
           tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(bar.destinations.length, 4);
-      expect(bar.selectedIndex, 3);
+      // 格数随栏目表走（1.2.25 起多了「朋友圈」），不再写死。
+      final List<AppSection> sections = AppBottomNav.sectionsFor(c);
+      expect(bar.destinations.length, sections.length);
+      expect(bar.selectedIndex, sections.indexOf(AppSection.world));
     });
 
     testWidgets('侧边栏顺序：身份排在「世界」下面', (WidgetTester tester) async {

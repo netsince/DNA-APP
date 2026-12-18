@@ -9,6 +9,7 @@ import '../../state/app_controller.dart';
 import '../../theme/tokens.dart';
 import '../../utils/platform_capabilities.dart';
 import '../../utils/ui_feedback.dart';
+import '../../widgets/tutorial_sheet.dart';
 import 'package:dna/widgets/beta_tag.dart';
 import 'package:dna/widgets/fit_text.dart';
 import 'package:dna/widgets/seed_input_field.dart';
@@ -244,6 +245,7 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       body: ListView(
         padding: AppInsets.page,
         children: <Widget>[
+          const TutorialFirstRun(topic: TutorialService.tts),
           // ===== 1. 朗读开关与偏好（定制版已移除离线 TTS） =====
           if (!PlatformCapabilities.offlineTtsRemoved)
             SettingSection(
@@ -621,6 +623,7 @@ class _CloudTtsSectionState extends State<_CloudTtsSection> {
   bool _direct = false;
   bool _hasApiKey = false;
   String _maskedApiKey = '';
+  String _proto = CloudTtsService.kProtoBreeze;
   String _voice = '';
   List<CloudTtsVoice> _voices = const <CloudTtsVoice>[];
   List<CloudCharVoice> _charVoices = const <CloudCharVoice>[];
@@ -688,6 +691,7 @@ class _CloudTtsSectionState extends State<_CloudTtsSection> {
       if (!mounted) return;
       setState(() {
         _apiBaseCtrl.text = api?.baseUrl ?? CloudTtsService.kDefaultApiBase;
+        _proto = CloudTtsService.instance.apiProtocol;
         _hasApiKey = api?.hasKey ?? false;
         _maskedApiKey = api?.maskedKey ?? '';
         _status = _hasApiKey ? '直连模式 · API Key 已保存' : '直连模式 · 还没有填 API Key';
@@ -713,6 +717,18 @@ class _CloudTtsSectionState extends State<_CloudTtsSection> {
     await CloudTtsService.instance.setMode(
         direct ? CloudTtsService.kModeDirect : CloudTtsService.kModeBridge);
     await _load();
+  }
+
+  /// 切协议时顺手把地址填成对应厂商的默认根地址，省得自己记。
+  Future<void> _pickProto(String proto) async {
+    await CloudTtsService.instance.setApiProtocol(proto);
+    if (!mounted) return;
+    setState(() {
+      _proto = proto;
+      if (proto == CloudTtsService.kProtoBreeze) {
+        _apiBaseCtrl.text = CloudTtsService.kDefaultApiBase;
+      }
+    });
   }
 
   Future<void> _saveApi() async {
@@ -815,12 +831,33 @@ class _CloudTtsSectionState extends State<_CloudTtsSection> {
           ),
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Breeze 自有协议'),
+                visualDensity: VisualDensity.compact,
+                selected: _proto == CloudTtsService.kProtoBreeze,
+                onSelected: (_) => _pickProto(CloudTtsService.kProtoBreeze),
+              ),
+              ChoiceChip(
+                label: const Text('OpenAI 兼容（/audio/speech）'),
+                visualDensity: VisualDensity.compact,
+                selected: _proto == CloudTtsService.kProtoOpenAi,
+                onSelected: (_) => _pickProto(CloudTtsService.kProtoOpenAi),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
           child: TextField(
             controller: _apiBaseCtrl,
             decoration: const InputDecoration(
               labelText: '语音 API 地址',
               hintText: 'https://api.breeze.blue',
-              helperText: '换别的厂商时填它的接口根地址',
+              helperText: '换别家就填它的根地址：OpenAI 兼容的填到 /v1 为止（如 https://api.openai.com/v1）',
               border: OutlineInputBorder(),
               isDense: true,
             ),

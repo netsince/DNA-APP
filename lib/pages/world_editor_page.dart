@@ -11,6 +11,7 @@ import '../state/app_controller.dart';
 import '../utils/id_utils.dart';
 import '../widgets/app_editor_frame.dart';
 import '../widgets/fit_text.dart';
+import '../widgets/tutorial_sheet.dart';
 import 'package:dna/widgets/export_import/transport_source_dialog.dart';
 import 'world_editor/world_editor_form.dart';
 
@@ -311,10 +312,15 @@ class _WorldEditorPageState extends State<WorldEditorPage> {
           ),
         ],
       ),
-      body: WorldEditorForm(
-        world: widget.world,
-        formController: _form,
-        tagSuggestions: widget.tagSuggestions,
+      body: Stack(
+        children: <Widget>[
+          WorldEditorForm(
+            world: widget.world,
+            formController: _form,
+            tagSuggestions: widget.tagSuggestions,
+          ),
+          const TutorialFirstRun(topic: TutorialService.world),
+        ],
       ),
       floatingActionButton: AppEditorFab(
         onPressed: _save,

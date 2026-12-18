@@ -129,8 +129,12 @@ mixin ChatUiHelpers on ChatStateMixin {
       (ConversationMessage m) => m.kind == 'message' && m.role == 'assistant',
     );
     final bool canContinue = isAssistant && index == lastAssistantIndex;
-    final bool hasThought = _thoughtsByMessageId.containsKey(message.id) &&
-        _thoughtsByMessageId[message.id]!.text.trim().isNotEmpty;
+    // 运行期的 Map 只活一次会话；重启后从消息里读落盘的那份。
+    final String thoughtText = (_thoughtsByMessageId[message.id]?.text ??
+            message.thought ??
+            '')
+        .trim();
+    final bool hasThought = thoughtText.isNotEmpty;
     final bool isThoughtVisible = _visibleThoughtMessageIds.contains(message.id);
     final String? action = await showMenu<String>(
       context: context,
@@ -477,7 +481,27 @@ mixin ChatUiHelpers on ChatStateMixin {
     if (selected == null) {
       return;
     }
-    final ConversationMessage updated = target.copyWith(text: selected);
+    // 把这次生成的所有版本都存下来（含原文），之后可在气泡上左右滑切换。
+    final List<String> pool = <String>[
+      originalText,
+      ...(_retryAlternatives[target.id] ?? const <String>[]),
+    ];
+    final List<String> versions = <String>[];
+    for (final String t in pool) {
+      final String v = t.trim();
+      if (v.isEmpty || versions.contains(v)) continue;
+      versions.add(v);
+    }
+    int active = versions.indexOf(selected.trim());
+    if (active < 0) {
+      versions.insert(0, selected.trim());
+      active = 0;
+    }
+    final ConversationMessage updated = target.copyWith(
+      text: versions[active],
+      variants: versions.length > 1 ? versions : const <String>[],
+      activeVariant: active,
+    );
     final List<ConversationMessage> updatedList = <ConversationMessage>[
       ..._conversation.messages.sublist(0, index),
       updated,

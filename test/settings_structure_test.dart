@@ -59,10 +59,11 @@ void main() {
       expect(all - 1, 8);
     });
 
-    test('入口总数为 14', () {
-      // _Entry( 共 15 处 = 14 个调用 + 1 个 `const _Entry(` 构造定义。
+    test('入口总数为 15', () {
+      // _Entry( 共 16 处 = 15 个调用 + 1 个 `const _Entry(` 构造定义。
+      // 1.2.23 起「图片理解」从「角色语音」挪到「AI 接入」，总入口没变。
       final int all = RegExp(r'_Entry\(').allMatches(src).length;
-      expect(all - 1, 14);
+      expect(all - 1, 15);
     });
 
     test('入口副标题强制单行(防止文案写长撑高行高)', () {
@@ -79,7 +80,7 @@ void main() {
       // 只取真正的调用点(排除 `const _Entry(` 构造定义)。
       final Iterable<RegExpMatch> entries = RegExp(r'(?<!const )_Entry\(([\s\S]*?)\n\s*\),')
           .allMatches(src);
-      expect(entries.length, 14);
+      expect(entries.length, 15);
       for (final RegExpMatch m in entries) {
         expect(m.group(1)!.contains('subtitle:'), isTrue,
             reason: '入口缺少副标题:\n${m.group(1)}');

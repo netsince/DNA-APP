@@ -8,6 +8,7 @@ import '../state/app_controller.dart';
 import '../utils/id_utils.dart';
 import '../utils/ui_feedback.dart';
 import 'package:dna/widgets/fit_text.dart';
+import 'recommend_page.dart';
 import '../widgets/app_editor_frame.dart';
 
 class ConversationCreatePage extends StatefulWidget {
@@ -91,6 +92,23 @@ class _ConversationCreatePageState extends State<ConversationCreatePage> {
       body: ListView(
         padding: AppEditorLayout.bodyPadding(context),
         children: <Widget>[
+          if (widget.controller.settings.enableCommunity) ...<Widget>[
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: const FitText('从推荐里挑一个'),
+                subtitle: const FitText('社区里现成的角色卡，点一下装上就能聊'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        RecommendPage(controller: widget.controller),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),

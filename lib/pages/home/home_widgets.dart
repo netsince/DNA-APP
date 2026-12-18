@@ -7,6 +7,7 @@ import '../../services/image_storage.dart';
 import '../../state/app_controller.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/app_container.dart';
+import '../../widgets/entrance_fade.dart';
 import '../../widgets/group_avatar.dart';
 import '../chat_page.dart';
 import '../conversation_edit_page.dart';
@@ -84,10 +85,14 @@ class ConversationListBody extends StatelessWidget {
           },
           itemBuilder: (BuildContext context, int index) {
             final Conversation conversation = visible[index];
-            return _ConversationItem(
+            return EntranceFade(
               key: ValueKey<String>(conversation.id),
-              controller: controller,
-              conversation: conversation,
+              tag: 'conv-${conversation.id}',
+              index: index,
+              child: _ConversationItem(
+                controller: controller,
+                conversation: conversation,
+              ),
             );
           },
         );
@@ -98,7 +103,6 @@ class ConversationListBody extends StatelessWidget {
 
 class _ConversationItem extends StatelessWidget {
   const _ConversationItem({
-    super.key,
     required this.controller,
     required this.conversation,
   });
@@ -113,9 +117,21 @@ class _ConversationItem extends StatelessWidget {
     final String title = conversation.note.isNotEmpty
         ? conversation.note
         : (ta?.name.isNotEmpty == true ? ta!.name : '未命名会话');
-    final String subtitle = world == null
-        ? 'TA：${ta?.name.isNotEmpty == true ? ta!.name : '未命名TA'}'
-        : 'TA：${ta?.name.isNotEmpty == true ? ta!.name : '未命名TA'} · 世界：${world.name}';
+    // A 方案：副标题优先显示「最后一条消息」，世界名退到后面做补充。
+    final String lastLine = () {
+      for (int i = conversation.messages.length - 1; i >= 0; i--) {
+        final ConversationMessage m = conversation.messages[i];
+        final String t = m.text.trim();
+        if (t.isEmpty) continue;
+        final String oneLine = t.replaceAll(RegExp(r'\s+'), ' ');
+        return oneLine.length > 40 ? '${oneLine.substring(0, 40)}…' : oneLine;
+      }
+      return '';
+    }();
+    final String taName = ta?.name.isNotEmpty == true ? ta!.name : '未命名TA';
+    final String subtitle = lastLine.isNotEmpty
+        ? lastLine
+        : (world == null ? 'TA：$taName' : 'TA：$taName · 世界：${world.name}');
 
     final Widget leading;
     if (conversation.isGroup) {
@@ -156,8 +172,10 @@ class _ConversationItem extends StatelessWidget {
       child: AppContainer<bool>(
         closedBuilder: (BuildContext context, VoidCallback open) => ListTile(
         leading: leading,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        visualDensity: VisualDensity.compact,
         title: FitText(title),
-        subtitle: FitText(subtitle),
+        subtitle: FitText(subtitle, maxLines: 1),
         onTap: open,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,

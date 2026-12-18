@@ -240,13 +240,15 @@ mixin ChatStateMixin on State<ChatConversationView>, WidgetsBindingObserver {
 
   /// 当前单聊背景是否为 GIF 动图（是才显示「动态背景」暂停/继续菜单项）。
   bool get _bgmIsGif {
-    if (_isGroup) return false;
+    // 与聊天页取图顺序保持一致：角色卡立绘优先，没有立绘才用应用背景图兜底。
     final bool useLandscape = MediaQuery.sizeOf(context).width >=
         MediaQuery.sizeOf(context).height;
-    final String? bgPath = useLandscape
-        ? _ta?.images['landscape']
-        : _ta?.images['portrait'];
-    if (bgPath == null || bgPath.isEmpty) return false;
+    final String? taBg =
+        useLandscape ? _ta?.images['landscape'] : _ta?.images['portrait'];
+    final String customBgRef = widget.controller.settings.chatBackgroundRef;
+    final String bgPath =
+        (taBg != null && taBg.isNotEmpty) ? taBg : customBgRef;
+    if (bgPath.isEmpty) return false;
     return bgPath.toLowerCase().endsWith('.gif');
   }
 

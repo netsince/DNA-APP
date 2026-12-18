@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.1+2101
+version: 1.2.34+6167
 
 environment:
   sdk: ^3.10.7
@@ -67,8 +67,6 @@ dependencies:
   animations: ^2.2.0
 
   # 离线语音输入：sherpa-onnx 流式识别 + 麦克风采集（定制版曾因瘦身移除，现恢复）
-  sherpa_onnx: ^1.13.8
-  record: ^5.2.1
 
   # ---- 以下是随「岛」一起复制进来的依赖 ----
   # 富文本（茶馆帖子/文章/评论正文）、离线大图查看、瀑布流网格、金额精度。
@@ -85,6 +83,7 @@ dependencies:
   extended_image: ^10.1.0
   flutter_staggered_grid_view: ^0.7.0
   decimal: ^2.3.3
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
@@ -131,10 +130,18 @@ flutter:
   uses-material-design: true
 
   # 应用图标预览图（设置页展示备用图标）
+  shaders:
+    - shaders/liquid_glass.frag
+
   assets:
     - assets/app_icon.png
     - assets/app_icon_alt.png
+    - assets/splash/a1/
+    - assets/splash/a2/
+    - assets/splash/a3/
+    - assets/splash/a4/
     - assets/icons/
+    - assets/web/
     - assets/tts/tts_speaker.json
     # 本项目许可证全文（关于页「许可证」标签页读取展示）
     - LICENSE-nSPPL

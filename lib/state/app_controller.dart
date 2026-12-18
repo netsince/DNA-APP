@@ -132,7 +132,10 @@ class AppController extends ChangeNotifier {
   /// baseUrl/apiKey/model 一律从激活的配置实体(activeModel/activeProviderConfig)
   /// 派生,采样参数按「模型自定义覆盖全局」的既有规则合并——
   /// 请求路径不再依赖 legacy 扁平字段是否被正确同步。
-  LlmRequest buildLlmRequest({required List<Map<String, String>> messages}) {
+  LlmRequest buildLlmRequest({
+    required List<Map<String, String>> messages,
+    List<Map<String, dynamic>>? richMessages,
+  }) {
     final LlmModelConfig model = activeModel;
     final LlmProviderConfig provider = activeProviderConfig;
     final AppSettings s = _settings;
@@ -142,6 +145,7 @@ class AppController extends ChangeNotifier {
       apiKey: provider.apiKey.trim(),
       model: model.modelName.trim(),
       messages: messages,
+      richMessages: richMessages,
       temperature: custom ? (model.temperature ?? s.temperature) : s.temperature,
       frequencyPenalty:
           custom ? (model.frequencyPenalty ?? s.frequencyPenalty) : s.frequencyPenalty,
@@ -743,6 +747,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 保存自定义聊天背景图（[ImageStorage] 的图片引用；空串 = 跟随角色卡立绘）。
+  Future<void> saveChatBackgroundRef(String chatBackgroundRef) async {
+    _settings = _settings.copyWith(chatBackgroundRef: chatBackgroundRef);
+    await _settingsService.save(_settings);
+    notifyListeners();
+  }
+
   /// 保存半屏聊天开关：开启后聊天记录只显示在页面下半部分，
   /// 上半部分留空以便查看背景。
   Future<void> saveHalfScreenChat(bool halfScreenChat) async {
@@ -792,6 +803,13 @@ class AppController extends ChangeNotifier {
   }
 
   /// 保存摘要「按词数触发」的字符数阈值（0 = 禁用）。
+  /// 上下文超预算时是否自动压缩成摘要（见 chat_summary 的 compactContextNow）。
+  Future<void> saveAutoCompactContext(bool autoCompactContext) async {
+    _settings = _settings.copyWith(autoCompactContext: autoCompactContext);
+    await _settingsService.save(_settings);
+    notifyListeners();
+  }
+
   Future<void> saveSummaryWordThreshold(int summaryWordThreshold) async {
     final int clamped = summaryWordThreshold.clamp(0, 1000000);
     _settings = _settings.copyWith(summaryWordThreshold: clamped);

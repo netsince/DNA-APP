@@ -5,6 +5,7 @@ import 'package:dna/theme/tokens.dart';
 import 'package:dna/widgets/app_bottom_nav.dart';
 import 'package:dna/widgets/app_drawer.dart';
 import 'package:dna/widgets/section_assembly.dart';
+import 'package:dna/widgets/update_chip.dart';
 
 /// 主导航的栏目:抽屉与底部导航栏共用这一份定义。
 ///
@@ -17,6 +18,7 @@ enum AppSection {
   home,
   groupChats,
   myHome,
+  moments,
   world,
   identity,
   community,
@@ -32,6 +34,7 @@ const List<AppSection> kHorizontalSectionOrder = <AppSection>[
   AppSection.home,
   AppSection.groupChats,
   AppSection.myHome,
+  AppSection.moments,
   AppSection.world,
   AppSection.community,
   AppSection.identity,
@@ -479,6 +482,23 @@ class AppSectionShellState extends State<AppSectionShell>
     return inset > 0 ? inset : 0;
   }
 
+  /// 主界面左下角挂一颗更新按钮。
+  ///
+  /// 挂在**壳**上而不是各栏目里：切栏目、进出聊天页它都还在，下载进度
+  /// 不会因为页面重建丢掉。位置选左下是因为悬浮按钮（新建/写）都在右下。
+  /// 「社区」那一栏不挂：岛自带一套底部导航，压在上面就是两条栏叠着。
+  Widget _withUpdateChip(Widget child) {
+    if (_current == AppSection.community) {
+      return child;
+    }
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: child),
+        const Positioned(left: 16, bottom: 16, child: UpdateChip()),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool landscape =
@@ -511,7 +531,7 @@ class AppSectionShellState extends State<AppSectionShell>
       final bool islandOwnsChrome = _data(_current)!.hideBottomNav;
       return Scaffold(
         body: islandOwnsChrome
-            ? bodyWithBack
+            ? _withUpdateChip(bodyWithBack)
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
@@ -524,7 +544,7 @@ class AppSectionShellState extends State<AppSectionShell>
                     ),
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(child: bodyWithBack),
+                  Expanded(child: _withUpdateChip(bodyWithBack)),
                 ],
               ),
         floatingActionButton: _buildFab(context, inset),
@@ -537,7 +557,7 @@ class AppSectionShellState extends State<AppSectionShell>
         current: _current,
         persistent: false,
       ),
-      body: bodyWithBack,
+      body: _withUpdateChip(bodyWithBack),
       // 底栏出现的三个条件(缺一不可):
       // 1. 用户开了「底部导航栏」;
       // 2. 该栏目没有主动让位(「社区」里岛自带底栏,见 hideBottomNav);

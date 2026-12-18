@@ -49,7 +49,10 @@ class ChatMessageBuilder {
     String? Function(String? speakerTaId)? speakerNameResolver,
     String humanLabel = '用户',
   }) {
-    final String text = stripThoughtTags(message.text);
+    // 图片消息：模型看不到像素，只告诉它「这里有一张图」，让它按上下文回应。
+    final String text = message.kind == 'image'
+        ? '[用户发来一张图片${(message.caption ?? '').trim().isEmpty ? '' : '：${message.caption!.trim()}'}]'
+        : stripThoughtTags(message.text);
     if (!groupPerspective) {
       // 单聊:原样映射,不做任何加工。
       return <String, String>{'role': message.role, 'content': text};
@@ -153,6 +156,7 @@ class ChatMessageBuilder {
     String? authorNote,
     int authorNoteInterval = 0,
     String? loreText,
+    String? memoryText,
   }) {
     // 缓存友好布局：静态 system prompt 在前，摘要随后，历史按追加顺序排列，
     // 动态内容（Lorebook 词条、Author's Note）统一放在历史之后。
@@ -188,6 +192,10 @@ class ChatMessageBuilder {
     // 动态尾部：Lorebook 激活词条（按需注入，不污染前缀）。
     if (loreText != null && loreText.trim().isNotEmpty) {
       payload.add(<String, String>{'role': 'system', 'content': loreText.trim()});
+    }
+    // 动态尾部：长期记忆（跨会话事实，按角色存）。
+    if (memoryText != null && memoryText.trim().isNotEmpty) {
+      payload.add(<String, String>{'role': 'system', 'content': memoryText.trim()});
     }
     // 动态尾部：作者注释 Author's Note。interval > 0 时以固定位置注入，
     // 避免深度注入导致历史中部前缀不稳定。

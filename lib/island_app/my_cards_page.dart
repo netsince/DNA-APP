@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:dna/island_app/api/client.dart';
 import 'package:dna/island_app/card_detail_page.dart';
 import 'package:dna/island_app/card_payload.dart';
@@ -152,6 +152,41 @@ class _MyCardsPageState extends State<MyCardsPage> {
     }
   }
 
+  /// 删除（软删除 / 撤回）自己发布的角色卡：二次确认 → DELETE → 原地刷新。
+  Future<void> _delete(Map<String, dynamic> card) async {
+    final id = (card['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final name = (card['name'] ?? '').toString();
+    final scheme = Theme.of(context).colorScheme;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这张角色卡？'),
+        content: Text('「$name」删除后其他人就看不到了，评论区一并隐藏。\n'
+            '已下载过的人不受影响；删除后应用内不能恢复。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: scheme.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ApiClient.instance.deleteCard(id);
+      _snack('已删除');
+      _load(reset: true);
+    } catch (e) {
+      _snack('删除失败：$e');
+    }
+  }
+
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -204,6 +239,7 @@ class _MyCardsPageState extends State<MyCardsPage> {
     final hidden = card['is_hidden'] == true;
     final pinned = card['pinned'] == true;
     final rejected = status == 'rejected';
+    final deleted = status == 'deleted';
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -246,6 +282,9 @@ class _MyCardsPageState extends State<MyCardsPage> {
               case 'detail':
                 _openDetail(card);
                 break;
+              case 'delete':
+                _delete(card);
+                break;
             }
           },
           itemBuilder: (context) => <PopupMenuEntry<String>>[
@@ -261,6 +300,9 @@ class _MyCardsPageState extends State<MyCardsPage> {
                   value: 'pin', child: Text(pinned ? '取消置顶' : '置顶到主页')),
             PopupMenuItem<String>(
                 value: 'hidden', child: Text(hidden ? '取消隐藏' : '隐藏')),
+            // 删除（软删除 / 撤回）：撤回后别人就看不到了，作者侧仍留一条「已撤回」记录。
+            if (!deleted)
+              const PopupMenuItem<String>(value: 'delete', child: Text('删除')),
           ],
         ),
         onTap: () => _openDetail(card),
@@ -280,6 +322,11 @@ class StatusChip extends StatelessWidget {
     final (label, bg, fg) = switch (status) {
       'approved' => ('已通过', scheme.primaryContainer, scheme.onPrimaryContainer),
       'rejected' => ('已拒绝', scheme.errorContainer, scheme.onErrorContainer),
+      'deleted' => (
+        '已撤回',
+        scheme.surfaceContainerHighest,
+        scheme.onSurfaceVariant
+      ),
       _ => ('审核中', scheme.tertiaryContainer, scheme.onTertiaryContainer),
     };
     return MyCardsChip(label: label, background: bg, foreground: fg);

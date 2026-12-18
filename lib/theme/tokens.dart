@@ -436,20 +436,20 @@ abstract final class AppSurfaces {
   /// 深色画布(次级区域,如侧边栏底)。
   static Color canvasDarkSoft = const Color(0xFF0C1015);
 
-  /// 玻璃填充(常规卡片)。
-  static Color glassFill = const Color(0x1CFFFFFF);
+  /// 玻璃填充(常规卡片)。通透版：填充压到白 7.5%，靠描边与高光撑形状。
+  static Color glassFill = const Color(0x0AFFFFFF);
 
   /// 玻璃填充(浮层/对话框,更实一点)。
-  static Color glassFillStrong = const Color(0x2AFFFFFF);
+  static Color glassFillStrong = const Color(0x12FFFFFF);
 
   /// 玻璃填充(弱,内嵌子卡片)。
-  static Color glassFillWeak = const Color(0x0FFFFFFF);
+  static Color glassFillWeak = const Color(0x08FFFFFF);
 
   /// 玻璃描边(1px,白 12%)。
-  static Color glassBorder = const Color(0x24FFFFFF);
+  static Color glassBorder = const Color(0x3DFFFFFF);
 
   /// 玻璃描边(弱,子卡片/分割线)。
-  static Color glassBorderSoft = const Color(0x17FFFFFF);
+  static Color glassBorderSoft = const Color(0x1FFFFFFF);
 
   /// 顶部高光渐变(玻璃受光面)。
   static const List<Color> sheen = <Color>[Color(0x1AFFFFFF), Color(0x00FFFFFF)];

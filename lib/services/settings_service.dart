@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
+import 'secret_store.dart';
 import '../models/llm_model_config.dart';
 import '../models/llm_provider_config.dart';
 import '../models/prompt_strategy.dart';
 import '../models/quick_reply.dart';
-import '../models/voice_models.dart';
 
 class SettingsService {
   static const String _simpleModelModeKey = 'simple_model_mode';
@@ -26,6 +26,7 @@ class SettingsService {
   static const String _oobeKey = 'completed_oobe';
   static const String _autoSummaryPromptKey = 'auto_summary_prompt';
   static const String _summaryTurnIntervalKey = 'summary_turn_interval';
+  static const String _autoCompactContextKey = 'auto_compact_context';
   static const String _summaryWordThresholdKey = 'summary_word_threshold';
   static const String _retrySequentialKey = 'retry_sequential';
   static const String _inspirationIncludeSummaryKey = 'inspiration_include_summary';
@@ -69,6 +70,7 @@ class SettingsService {
   static const String _chatSwipeSwitchKey = 'chat_swipe_switch';
   static const String _chatMaskStrengthKey = 'chat_mask_strength';
   static const String _chatBubbleOpacityKey = 'chat_bubble_opacity';
+  static const String _chatBackgroundRefKey = 'chat_background_ref';
   static const String _halfScreenChatKey = 'half_screen_chat';
   static const String _dynamicHalfScreenKey = 'dynamic_half_screen';
   static const String _maxContextMessagesKey = 'max_context_messages';
@@ -100,7 +102,9 @@ class SettingsService {
     final String legacyProvider =
         prefs.getString(_providerKey) ?? LlmProviderConfig.defaultProviderType;
     final String legacyBaseUrl = prefs.getString(_baseUrlKey) ?? '';
-    final String legacyApiKey = prefs.getString(_apiKeyKey) ?? '';
+    // 存储层是密文：读出来先解密（老版本的明文会原样返回）。
+    final String legacyApiKey =
+        SecretStore.unprotect(prefs.getString(_apiKeyKey) ?? '');
     final String legacyModel = prefs.getString(_modelKey) ?? '';
 
     List<LlmProviderConfig> providers =
@@ -144,6 +148,7 @@ class SettingsService {
       completedOobe: prefs.getBool(_oobeKey) ?? false,
       autoSummaryPrompt: prefs.getBool(_autoSummaryPromptKey) ?? true,
       summaryTurnInterval: prefs.getInt(_summaryTurnIntervalKey) ?? 200,
+      autoCompactContext: prefs.getBool(_autoCompactContextKey) ?? true,
       summaryWordThreshold: prefs.getInt(_summaryWordThresholdKey) ?? 6000,
       retrySequential: prefs.getBool(_retrySequentialKey) ?? false,
       inspirationIncludeSummary: prefs.getBool(_inspirationIncludeSummaryKey) ?? false,
@@ -164,7 +169,7 @@ class SettingsService {
       sherpaCustomBaseUrl: prefs.getString(_sherpaCustomBaseUrlKey),
       sherpaModelPath: prefs.getString(_sherpaModelPathKey),
       selectedVoiceModelId:
-          prefs.getString(_sherpaSelectedModelKey) ?? kVoiceModelDefaultId,
+          prefs.getString(_sherpaSelectedModelKey) ?? 'sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23',
       accentMode: prefs.getString(_accentModeKey) ?? 'auto',
       customAccentColor: prefs.getInt(_customAccentColorKey),
       paletteKey: prefs.getString(_paletteKeyKey) ?? 'graphite',
@@ -190,6 +195,7 @@ class SettingsService {
       autoBackup: prefs.getBool(_autoBackupKey) ?? true,
       chatMaskStrength: prefs.getInt(_chatMaskStrengthKey) ?? 75,
       chatBubbleOpacity: prefs.getInt(_chatBubbleOpacityKey) ?? 100,
+      chatBackgroundRef: prefs.getString(_chatBackgroundRefKey) ?? '',
       halfScreenChat: prefs.getBool(_halfScreenChatKey) ?? false,
       dynamicHalfScreen: prefs.getBool(_dynamicHalfScreenKey) ?? false,
       maxContextMessages: prefs.getInt(_maxContextMessagesKey) ?? 120,
@@ -281,10 +287,11 @@ class SettingsService {
     await prefs.setBool(_enableCommunityKey, settings.enableCommunity);
     await prefs.setBool(_freeImageCropKey, settings.freeImageCrop);
     await prefs.setString(_baseUrlKey, settings.baseUrl);
-    await prefs.setString(_apiKeyKey, settings.apiKey);
+    await prefs.setString(_apiKeyKey, SecretStore.protect(settings.apiKey));
     await prefs.setString(_modelKey, settings.selectedModel);
     await prefs.setBool(_oobeKey, settings.completedOobe);
     await prefs.setBool(_autoSummaryPromptKey, settings.autoSummaryPrompt);
+    await prefs.setBool(_autoCompactContextKey, settings.autoCompactContext);
     await prefs.setInt(_summaryTurnIntervalKey, settings.summaryTurnInterval);
     await prefs.setInt(_summaryWordThresholdKey, settings.summaryWordThreshold);
     await prefs.setBool(_retrySequentialKey, settings.retrySequential);
@@ -359,6 +366,7 @@ class SettingsService {
     await prefs.setBool(_autoBackupKey, settings.autoBackup);
     await prefs.setInt(_chatMaskStrengthKey, settings.chatMaskStrength);
     await prefs.setInt(_chatBubbleOpacityKey, settings.chatBubbleOpacity);
+    await prefs.setString(_chatBackgroundRefKey, settings.chatBackgroundRef);
     await prefs.setBool(_halfScreenChatKey, settings.halfScreenChat);
     await prefs.setBool(_dynamicHalfScreenKey, settings.dynamicHalfScreen);
     await prefs.setInt(_maxContextMessagesKey, settings.maxContextMessages);

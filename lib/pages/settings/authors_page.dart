@@ -29,54 +29,16 @@ class _Author {
 /// 参与人员与分工。分工、别名、个人网站由各参与人员提供。
 const List<_Author> _kAuthors = <_Author>[
   _Author(
-    name: 'netSince.com',
-    website: 'netsince.com',
-  ),
-  _Author(
-    name: 'Yang Borui',
-    role: '开发 · 社区运营',
-    aliases: <String>['Roko', 'AIXIAOJI'],
-    website: 'roko.nb6.ltd',
-  ),
-  _Author(
-    name: '太空虎设计',
-    role: '软件 LOGO 设计',
-  ),
-  _Author(
-    name: '辞安',
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/辞安',
-  ),
-  _Author(
-    name: 'zwqq',
-    role: '前期社区搭建',
-    aliases: <String>['byz0225'],
-    website: 'https://dnaisland.nb6.ltd/user/byz0225',
-  ),
-  _Author(
-    name: '问问',
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/2933376189@qq.com',
-  ),
-  _Author(
-    name: '晨霧',
-    role: '前期社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/Chengwu',
-  ),
-  _Author(
-    name: '小意',
-    role: '社区搭建',
-    website: 'https://dnaisland.nb6.ltd/user/小黎',
-  ),
-  _Author(
     name: '终LFFX',
-    role: '前期社区搭建',
+    role: 'DNA ULTRA 定制版 · 开发',
+    aliases: <String>['YG'],
     website: 'https://dnaisland.nb6.ltd/user/终',
   ),
   _Author(
-    name: '人r',
-    role: '第三个看板娘图标绘制',
-    website: 'https://dnaisland.nb6.ltd/user/人R',
+    name: 'Yang Borui',
+    role: '上游原作 · 开发 / 社区运营',
+    aliases: <String>['Roko', 'AIXIAOJI'],
+    website: 'roko.nb6.ltd',
   ),
 ];
 

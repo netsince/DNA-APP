@@ -954,6 +954,22 @@ class ApiClient {
     return d['pinned'] == true || d['pinned'] == 1;
   }
 
+  /// 删除（撤回）自己发布的角色卡（DELETE `/api/v1/cards/<id>`，需登录且为作者）。
+  ///
+  /// 服务端是软删除：is_hidden=true + status='deleted'。删除后公众侧列表 / 搜索
+  /// / 详情立即 404，作者自己的「我的角色卡」仍保留记录并显示「已撤回」。
+  Future<void> deleteCard(String cardId) async {
+    if (ServerConfig.cachedBaseUrl.isEmpty) {
+      throw Exception('未配置服务器地址');
+    }
+    final Uri target = _apiUri('/api/v1/cards/$cardId');
+    await _requestJson('DELETE', target, () async {
+      final request = await _client.deleteUrl(target);
+      _applyHeaders(request);
+      return request;
+    });
+  }
+
   /// 发布（新建）角色卡（POST `/api/v1/cards/publish`，需登录）。
   ///
   /// [payload] 字段见后端 `create_card_from_payload`：name/gender/persona/intro/

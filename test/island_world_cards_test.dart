@@ -360,6 +360,10 @@ void main() {
 
     testWidgets('发布走完整编辑器，发出去的是裸 World JSON（name 在顶层）',
         (WidgetTester tester) async {
+      // 编辑器是 ListView（懒构建），窗口太矮时「动态词条库」那一段不会建出来。
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       String? sent;
       await tester.pumpWidget(
         MaterialApp(
@@ -396,6 +400,9 @@ void main() {
     });
 
     testWidgets('从 JSON 识别：贴进去直接进编辑器', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
           home: WorldPublishPage(

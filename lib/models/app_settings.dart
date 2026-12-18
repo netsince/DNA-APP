@@ -2,8 +2,9 @@ import '../utils/message_processor.dart';
 import 'llm_model_config.dart';
 import 'llm_provider_config.dart';
 import 'prompt_strategy.dart';
+
+import '../services/secret_store.dart';
 import 'quick_reply.dart';
-import 'voice_models.dart';
 
 class AppSettings {
   const AppSettings({
@@ -70,10 +71,12 @@ class AppSettings {
     this.bgmSizeLimitUnlocked = false,
     required this.chatMaskStrength,
     this.chatBubbleOpacity = 100,
+    this.chatBackgroundRef = '',
     this.halfScreenChat = false,
     bool dynamicHalfScreen = false,
     this.maxContextMessages = 120,
     this.maxContextTokens = 8000,
+    this.autoCompactContext = true,
     this.temperature = 0.7,
     this.frequencyPenalty = 0.0,
     this.presencePenalty = 0.0,
@@ -135,7 +138,7 @@ class AppSettings {
       sherpaCustomBaseUrl: null,
       sherpaModelReady: false,
       sherpaModelPath: null,
-      selectedVoiceModelId: kVoiceModelDefaultId,
+      selectedVoiceModelId: 'sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23',
       accentMode: 'auto',
       customAccentColor: null,
       paletteKey: 'graphite',
@@ -392,6 +395,12 @@ class AppSettings {
   /// 100 完全不透明（默认）；数值越小气泡越透明、背景透出越多。
   final int chatBubbleOpacity;
 
+  /// 自定义聊天背景图（[ImageStorage] 的图片引用）。
+  ///
+  /// 空串 = 跟随角色卡立绘（默认）；非空 = 聊天页背景优先用这张图，
+  /// 所有会话通用，群聊的多立绘拼贴也会被替换。
+  final String chatBackgroundRef;
+
   /// 半屏聊天：开启后聊天记录只显示在页面下半部分，
   /// 上半部分留空以便查看背景，两者之间以渐变过渡衔接。
   final bool halfScreenChat;
@@ -407,6 +416,11 @@ class AppSettings {
   /// 单次请求历史消息的 token 预算（精确逐条裁剪），0 表示不限制。
   /// 用当前模型的 tokenizer 估算，从最新往最老逐条累积，超出即裁掉更早消息。
   final int maxContextTokens;
+
+  /// 超出上下文预算时，把被裁掉的旧消息压成摘要再带上（默认开）。
+  ///
+  /// 关掉时旧消息就是直接丢掉：省一次模型调用，但剧情会断层。
+  final bool autoCompactContext;
 
   /// 采样温度。值越高越随机，越低越确定。默认 0.7。
   final double temperature;
@@ -475,7 +489,8 @@ class AppSettings {
       'enableCommunity': enableCommunity,
       'freeImageCrop': freeImageCrop,
       'baseUrl': baseUrl,
-      'apiKey': apiKey,
+      // 导出/备份里放明文：密文换机解不开，等于把 Key 弄丢。
+      'apiKey': SecretStore.unprotect(apiKey),
       'selectedModel': selectedModel,
       'completedOobe': completedOobe,
       'autoSummaryPrompt': autoSummaryPrompt,
@@ -531,10 +546,12 @@ class AppSettings {
       'bgmSizeLimitUnlocked': bgmSizeLimitUnlocked,
       'chatMaskStrength': chatMaskStrength,
       'chatBubbleOpacity': chatBubbleOpacity,
+      'chatBackgroundRef': chatBackgroundRef,
       'halfScreenChat': halfScreenChat,
       'dynamicHalfScreen': dynamicHalfScreen,
       'maxContextMessages': maxContextMessages,
       'maxContextTokens': maxContextTokens,
+      'autoCompactContext': autoCompactContext,
       'temperature': temperature,
       'frequencyPenalty': frequencyPenalty,
       'presencePenalty': presencePenalty,
@@ -616,7 +633,7 @@ class AppSettings {
       sherpaModelReady: (json['sherpaModelReady'] as bool?) ?? false,
       sherpaModelPath: json['sherpaModelPath'] as String?,
       selectedVoiceModelId:
-          (json['selectedVoiceModelId'] as String?) ?? kVoiceModelDefaultId,
+          (json['selectedVoiceModelId'] as String?) ?? 'sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23',
       accentMode: (json['accentMode'] as String?) ?? 'auto',
       customAccentColor: json['customAccentColor'] as int?,
       paletteKey: (json['paletteKey'] as String?) ?? 'graphite',
@@ -636,10 +653,12 @@ class AppSettings {
       bgmSizeLimitUnlocked: (json['bgmSizeLimitUnlocked'] as bool?) ?? false,
       chatMaskStrength: (json['chatMaskStrength'] as int?) ?? 75,
       chatBubbleOpacity: (json['chatBubbleOpacity'] as int?) ?? 100,
+      chatBackgroundRef: (json['chatBackgroundRef'] as String?) ?? '',
       halfScreenChat: (json['halfScreenChat'] as bool?) ?? false,
       dynamicHalfScreen: (json['dynamicHalfScreen'] as bool?) ?? false,
       maxContextMessages: (json['maxContextMessages'] as int?) ?? 120,
       maxContextTokens: (json['maxContextTokens'] as int?) ?? 8000,
+      autoCompactContext: (json['autoCompactContext'] as bool?) ?? true,
       temperature: (json['temperature'] as num?)?.toDouble() ?? 0.7,
       frequencyPenalty: (json['frequencyPenalty'] as num?)?.toDouble() ?? 0.0,
       presencePenalty: (json['presencePenalty'] as num?)?.toDouble() ?? 0.0,
@@ -752,10 +771,12 @@ class AppSettings {
     bool? bgmSizeLimitUnlocked,
     int? chatMaskStrength,
     int? chatBubbleOpacity,
+    String? chatBackgroundRef,
     bool? halfScreenChat,
     bool? dynamicHalfScreen,
     int? maxContextMessages,
     int? maxContextTokens,
+    bool? autoCompactContext,
     double? temperature,
     double? frequencyPenalty,
     double? presencePenalty,
@@ -841,10 +862,12 @@ class AppSettings {
       bgmSizeLimitUnlocked: bgmSizeLimitUnlocked ?? this.bgmSizeLimitUnlocked,
       chatMaskStrength: chatMaskStrength ?? this.chatMaskStrength,
       chatBubbleOpacity: chatBubbleOpacity ?? this.chatBubbleOpacity,
+      chatBackgroundRef: chatBackgroundRef ?? this.chatBackgroundRef,
       halfScreenChat: halfScreenChat ?? this.halfScreenChat,
       dynamicHalfScreen: dynamicHalfScreen ?? this.dynamicHalfScreen,
       maxContextMessages: maxContextMessages ?? this.maxContextMessages,
       maxContextTokens: maxContextTokens ?? this.maxContextTokens,
+      autoCompactContext: autoCompactContext ?? this.autoCompactContext,
       temperature: temperature ?? this.temperature,
       frequencyPenalty: frequencyPenalty ?? this.frequencyPenalty,
       presencePenalty: presencePenalty ?? this.presencePenalty,

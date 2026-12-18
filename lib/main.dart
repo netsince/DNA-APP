@@ -11,6 +11,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'pages/auth_page.dart';
 import 'pages/chat_page.dart';
 import 'state/app_controller.dart';
+import 'services/proactive_chat_service.dart';
 import 'theme/app_palette.dart';
 import 'widgets/app_backdrop.dart';
 import 'widgets/animated_font_scale.dart';
@@ -18,6 +19,7 @@ import 'theme/tokens.dart';
 import 'utils/platform_capabilities.dart';
 import 'island_app/community_preload.dart';
 import 'pages/oobe_page.dart';
+import 'pages/splash/splash_variant.dart';
 import 'pages/splash_page.dart';
 import 'services/resume_service.dart';
 import 'utils/ui_feedback.dart';
@@ -30,11 +32,21 @@ import 'services/ta_service.dart';
 import 'services/web_font_loader.dart';
 import 'services/web_utils.dart';
 import 'services/startup_update_check.dart';
+import 'services/update_notice.dart';
 import 'services/cloud_tts_selftest.dart';
-import 'services/stt_selftest.dart';
 import 'services/boot_trace.dart';
 import 'services/cloud_tts_service.dart';
+import 'package:dna/widgets/fade_page_transition.dart';
 import 'package:dna/widgets/fit_text.dart';
+import 'package:dna/widgets/glass_quality.dart';
+import 'services/product_version.dart';
+import 'services/chat_vision.dart';
+import 'services/desktop_extras.dart';
+import 'services/perf_mode.dart';
+import 'services/secret_migrator.dart';
+import 'services/vision_caption_service.dart';
+import 'services/window_title.dart';
+import 'services/mem_probe.dart';
 
 Future<void> main() async {
 
@@ -95,10 +107,33 @@ Future<void> main() async {
       }
       // 云端语音合成开关要尽早加载：聊天页首帧就据此决定是否显示朗读按钮。
       await CloudTtsService.instance.load();
+      // 玻璃画质（高=shader 真折射 / 中=几何 / 关）在首帧前读出来。
+      await GlassQualityStore.instance.load();
+      await GlassQualityStore.instance.loadIntensity();
+      // 桌面端版本号放 prefs（exe 的 VERSIONINFO 改不了）。
+      await ProductVersion.load();
+      // 老机器/低端机：玻璃退化为纯色，省掉大量 draw 与离屏。
+      // 先把明文密钥就地加密，后面的服务读到的都是解密后的值。
+      await ChatVision.load();
+      await DesktopExtras.load();
+      await SplashVariant.load();
+      await SecretMigrator.runIfNeeded();
+      await PerfMode.load();
+      await VisionCaptionService.instance.load();
+      // 桌面窗口标题（runner 烧死的 "dna" 改不了，运行时改）。
+      unawaited(WindowTitle.setAppName('DNA ULTRA'));
+      // 内存探针（仅 DNA_MEM_LOG=1 时生效）。
+      // 图片缓存上限：默认 100MB/1000 条在长会话里会一直涨。
+      PaintingBinding.instance.imageCache
+        ..maximumSizeBytes = 48 * 1024 * 1024
+        ..maximumSize = 120;
+      // 桌面增强：Ctrl+Alt+D 唤回窗口。
+      DesktopExtras.startHotkeyWatcher();
+      MemProbe.startIfRequested();
+      WidgetsBinding.instance.addObserver(_CacheReleaser());
       BootTrace.mark('cloudtts');
       // 自检钩子：仅在 DNA_TTS_SELFTEST 环境变量存在时运行。
       unawaited(CloudTtsSelfTest.runIfRequested());
-      unawaited(SttSelfTest.runIfRequested());
 
       final controller = AppController(
         settingsService: SettingsService(),
@@ -107,6 +142,7 @@ Future<void> main() async {
       );
       await controller.initialize();
       BootTrace.mark('controller');
+      unawaited(ProactiveChatService.instance.init(controller));
 
       // 每日自动备份：首次进入应用时在后台静默执行（失败不影响启动）。
       // Web 无文件系统，跳过。
@@ -236,7 +272,7 @@ class _DnaAppState extends State<DnaApp> {
     ColorScheme darkColorScheme,
   ) {
     return MaterialApp(
-      title: 'DNA ULTRA 1.0',
+      title: 'DNA ULTRA',
       debugShowCheckedModeBanner: false,
       themeMode: _resolveThemeMode(widget.controller.settings.themeMode),
       theme: _buildTheme(lightColorScheme, _fontFamily),
@@ -250,10 +286,18 @@ class _DnaAppState extends State<DnaApp> {
       // 换档时由 AnimatedFontScale 把倍率插值过去（字是"长"过去的，
       // 不是"跳"过去的）；静止时不产生任何额外覆盖。
       // 全局画布：所有页面共享一层深色渐变底，玻璃卡片才有"浮起来"的层次。
-      builder: (BuildContext context, Widget? child) => AppBackdrop(
-        child: AnimatedFontScale(
-          step: widget.controller.settings.fontSizeStep,
-          child: child ?? const SizedBox.shrink(),
+      builder: (BuildContext context, Widget? child) => GlassBackdrop(
+        child: AppBackdrop(
+          imageRef: widget.controller.settings.chatBackgroundRef,
+          // 透明路由（图标飞行 / 容器变换）要自己铺一层同款画布，
+          // 否则落定后会透出上一页的文字（两页重影）。
+          child: AppCanvas(
+            imageRef: widget.controller.settings.chatBackgroundRef,
+            child: AnimatedFontScale(
+              step: widget.controller.settings.fontSizeStep,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
         ),
       ),
       home: AppRoot(controller: widget.controller),
@@ -307,8 +351,9 @@ class _DnaAppState extends State<DnaApp> {
         'PingFang SC',
         'sans-serif',
       ],
-      scaffoldBackgroundColor:
-          isDark ? AppSurfaces.canvasDark : AppSurfaces.canvasLight,
+      // 底色由 AppBackdrop 统一画（纯渐变 / 用户背景图）。
+      // 这里必须透明，否则不透明的画布会把背景图整块盖掉。
+      scaffoldBackgroundColor: Colors.transparent,
 
       // 桌面端:控件按鼠标操作收紧一档(触屏保持标准密度)。
       // 桌面上指针比手指精确得多,标准密度的行高与内边距偏松,
@@ -318,7 +363,7 @@ class _DnaAppState extends State<DnaApp> {
           : VisualDensity.standard,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.android: AppFadePageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
         },
@@ -581,6 +626,11 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     // 启动后检查一次更新（可在「高级 → setupdatepage」关闭）。
     // 放在首帧之后发起，不阻塞启动。
     StartupUpdateCheck.schedule(context, widget.controller);
+    // 主界面那颗更新按钮的状态中枢：首帧之后静默查一次。
+    // 失败不打扰（按钮不出现就行），30 分钟内不重复打网络。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(UpdateNotice.instance.refresh());
+    });
     // 社区（岛）的隐藏预热：首屏之后在后台把岛的初始化与「推荐」首屏数据
     // 做掉，用户点「社区」时不再转圈。关闭社区时不预热。
     _scheduleCommunityPreload();
@@ -682,6 +732,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       _hasBeenPaused = true;
       debugPrint('Lifecycle: App paused at $_pausedTime');
     } else if (state == AppLifecycleState.resumed) {
+      // 切回前台顺手再查一次更新（内部有 30 分钟闸门，不会频繁打网络）。
+      unawaited(UpdateNotice.instance.refresh());
       // 只有真正从后台切回前台（之前执行过paused）才需要验证
       if (_hasBeenPaused && _requireAuth && _authPassed) {
         debugPrint(
@@ -935,4 +987,18 @@ void _appendCrashLog(String text) {
       flush: true,
     );
   } catch (_) {}
+}
+
+/// 应用切到后台/失焦时释放图片缓存与玻璃抓图缓冲，回来再按需重建。
+class _CacheReleaser with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+    }
+  }
 }

@@ -1,3 +1,5 @@
+import '../../../../widgets/entrance_fade.dart';
+import '../../../../widgets/glass_quality.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -13,6 +15,7 @@ import '../../../../utils/light_markdown.dart';
 import '../../../../utils/platform_capabilities.dart';
 import '../../chat_models.dart';
 import 'package:dna/widgets/fit_text.dart';
+import '../../../../services/image_storage.dart';
 
 typedef ShowMessageMenu = void Function({
   required Offset position,
@@ -68,6 +71,7 @@ class ChatMessageList extends StatelessWidget {
     this.onRetryMessage,
     this.onCopyMessage,
     this.onContinueMessage,
+    this.onCycleVariant,
   });
 
   final Conversation conversation;
@@ -124,10 +128,11 @@ class ChatMessageList extends StatelessWidget {
   /// 点击「继续说」回调（仅最近一条 AI 消息可用）。
   final VoidCallback? onContinueMessage;
 
+  /// 左右滑切换多版本：delta = +1 下一版 / -1 上一版。
+  final void Function(ConversationMessage message, int delta)? onCycleVariant;
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
-    final TextTheme textTheme = Theme.of(context).textTheme;
 
     return ListView.builder(
       controller: scrollController,
@@ -135,6 +140,22 @@ class ChatMessageList extends StatelessWidget {
       itemCount: conversation.messages.length,
       itemBuilder: (BuildContext context, int index) {
         final ConversationMessage message = conversation.messages[index];
+        // 新到的消息（末尾三条）按序号错开入场；历史消息 0 延迟直接显示。
+        final int tail = conversation.messages.length - 3;
+        return EntranceFade(
+          key: ValueKey<String>('msg_${message.id}'),
+          tag: 'msg_${message.id}',
+          index: index >= tail ? index - tail : 0,
+          child: _buildRow(context, index),
+        );
+      },
+    );
+  }
+
+  Widget _buildRow(BuildContext context, int index) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    final ConversationMessage message = conversation.messages[index];
         messageKeys.putIfAbsent(message.id, () => GlobalKey(debugLabel: message.id));
         final GlobalKey? key = messageKeys[message.id];
 
@@ -162,7 +183,7 @@ class ChatMessageList extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 constraints: const BoxConstraints(maxWidth: 520),
                 decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.85),
+                  color: colorScheme.surfaceContainerHigh.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: colorScheme.outlineVariant),
                 ),
@@ -226,7 +247,7 @@ class ChatMessageList extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 constraints: const BoxConstraints(maxWidth: 520),
                 decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.85),
+                  color: colorScheme.surfaceContainerHigh.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: colorScheme.outlineVariant),
                 ),
@@ -268,23 +289,25 @@ class ChatMessageList extends StatelessWidget {
         final Color bubbleColor = isUser ? userBubble : assistantBubble;
         final int charCount = message.text.runes.length;
         final int tokenCount = showTokenCounts ? tokenCountForMessage(message.id, message.text) : 0;
-        final String thoughtText = thoughtsByMessageId[message.id]?.text.trim() ?? '';
+        final String thoughtText =
+          (thoughtsByMessageId[message.id]?.text ?? message.thought ?? '').trim();
         final String? speakerName = (!isUser && showSpeakerLabels)
             ? taNameForId(message.speakerTaId)?.trim()
             : null;
 
+        // A 方案：主圆角 18、尾角 6（比原来的 20/4 更收，气泡不那么"胖"）。
         final BorderRadius bubbleRadius = isUser
             ? const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-                bottomLeft: Radius.circular(20),
-                bottomRight: Radius.circular(4),
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(6),
               )
             : const BorderRadius.only(
-                topLeft: Radius.circular(4),
-                topRight: Radius.circular(20),
-                bottomLeft: Radius.circular(20),
-                bottomRight: Radius.circular(20),
+                topLeft: Radius.circular(6),
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(18),
               );
 
         final Widget bubble = GestureDetector(
@@ -304,7 +327,7 @@ class ChatMessageList extends StatelessWidget {
           },
           child: Container(
             margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             constraints: const BoxConstraints(maxWidth: 520),
             decoration: BoxDecoration(
               color: bubbleColor,
@@ -407,12 +430,49 @@ class ChatMessageList extends StatelessWidget {
 
         // 用户消息：右侧气泡，无操作按钮。
         if (isUser) {
-          return Align(
+          // RepaintBoundary：滚动时避免整条列表重绘（长会话里提升明显）。
+          return RepaintBoundary(
             key: key,
-            alignment: Alignment.centerRight,
-            child: bubble,
+            child: Align(
+              alignment: Alignment.centerRight,
+            child: message.kind == 'image'
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      _ImageBubble(ref: message.text, timestamp: message.timestamp),
+                      if ((message.caption ?? '').trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 200),
+                          child: FitText(
+                            message.caption!.trim(),
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : bubble,
+            ),
           );
         }
+
+        // 多版本：包一层左右滑手势，并在气泡上方显示 ‹ 2/3 ›
+        final bool hasVariants = message.variantCount > 1;
+        final Widget bubbleWithVariants = hasVariants
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragEnd: (DragEndDetails details) {
+                  final double v = details.primaryVelocity ?? 0;
+                  if (v.abs() < 120) return;
+                  onCycleVariant?.call(message, v < 0 ? 1 : -1);
+                },
+                child: bubble,
+              )
+            : bubble;
 
         // 对方消息：操作按钮合并为一排放在气泡外（不遮挡文字），头像在气泡左侧。
         final bool actionable =
@@ -476,9 +536,11 @@ class ChatMessageList extends StatelessWidget {
           );
         }
 
-        return Align(
+        // 对方消息同样加 RepaintBoundary：滚动时不重绘整条。
+        return RepaintBoundary(
           key: key,
-          alignment: Alignment.centerLeft,
+          child: Align(
+            alignment: Alignment.centerLeft,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -504,14 +566,114 @@ class ChatMessageList extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                     ],
-                    bubble,
+                    if (hasVariants) ...<Widget>[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          InkWell(
+                            onTap: () => onCycleVariant?.call(message, -1),
+                            child: const Icon(Icons.chevron_left, size: 16),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: FitText(
+                              '${message.activeVariant + 1}/${message.variantCount}',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.outline,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => onCycleVariant?.call(message, 1),
+                            child: const Icon(Icons.chevron_right, size: 16),
+                          ),
+                          const SizedBox(width: 6),
+                          FitText(
+                            '左右滑切换',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.outline,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                    ],
+                    bubbleWithVariants,
                   ],
                 ),
               ),
             ],
           ),
+          ),
         );
-      },
+  }
+}
+
+
+/// 用户发出的图片消息：圆角缩略图 + 点击全屏查看。
+///
+/// `ref` 是 ImageStorage 的引用（IO 上是绝对路径，Web 上是逻辑文件名），
+/// 读取统一走 ImageStorage，保证两端行为一致。
+class _ImageBubble extends StatelessWidget {
+  const _ImageBubble({required this.ref, required this.timestamp});
+
+  final String ref;
+  final int timestamp;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _open(context),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: FutureBuilder<Uint8List?>(
+          future: ImageStorage.instance.readBytes(ref),
+          builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+            final Uint8List? bytes = snap.data;
+            if (bytes == null) {
+              return Container(
+                width: 180,
+                height: 120,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                alignment: Alignment.center,
+                child: const Icon(Icons.image_outlined),
+              );
+            }
+            return Image.memory(
+              bytes,
+              width: 200,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _open(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(12),
+        child: GestureDetector(
+          onTap: () => Navigator.of(dialogContext).pop(),
+          child: FutureBuilder<Uint8List?>(
+            future: ImageStorage.instance.readBytes(ref),
+            builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+              final Uint8List? bytes = snap.data;
+              if (bytes == null) {
+                return const SizedBox.shrink();
+              }
+              return InteractiveViewer(
+                maxScale: 4,
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -564,7 +726,7 @@ class _MessageActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget child = Material(
-      color: cs.secondaryContainer.withValues(alpha: 0.85),
+      color: cs.secondaryContainer.withValues(alpha: GlassQualityStore.instance.alphaOf(0.55)),
       shape: const CircleBorder(),
       elevation: 1,
       child: InkWell(
@@ -753,7 +915,7 @@ class _MessagePlayButtonState extends State<_MessagePlayButton> {
       child: Material(
         color: ttsDisabled
             ? cs.surfaceContainerHighest
-            : cs.primaryContainer.withValues(alpha: 0.92),
+            : cs.primaryContainer.withValues(alpha: GlassQualityStore.instance.alphaOf(0.62)),
         shape: const CircleBorder(),
         elevation: ttsDisabled ? 0 : 2,
         child: InkWell(

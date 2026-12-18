@@ -75,7 +75,7 @@ class StartupUpdateCheck {
       if (!context.mounted || m == null) return;
       showSnack(
         context,
-        '发现新版本 ${m.version}${m.notes.isEmpty ? '' : '：${m.notes}'}，去 设置 → 关于 → 应用内更新 下载',
+        '发现新版本 ${m.version}${m.notes.isEmpty ? '' : '：${m.notes}'}，点主界面左下角按钮即可下载',
         duration: const Duration(seconds: 8),
       );
     } catch (_) {}

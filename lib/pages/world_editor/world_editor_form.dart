@@ -79,6 +79,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
   late TextEditingController _nameController;
   late TextEditingController _summaryController;
   late TextEditingController _descriptionController;
+  late TextEditingController _loreController;
   late TextEditingController _forbiddenWordsController;
 
   /// 标签用 chips 编辑（与角色卡编辑器、社区发布页共用 TagInput）。
@@ -96,6 +97,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController = TextEditingController();
     _summaryController = TextEditingController();
     _descriptionController = TextEditingController();
+    _loreController = TextEditingController();
     _forbiddenWordsController = TextEditingController();
     _applyWorld(widget.world);
     widget.formController._attach(this);
@@ -109,6 +111,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController.text = world?.name ?? '';
     _summaryController.text = world?.summary ?? '';
     _descriptionController.text = world?.description ?? '';
+    _loreController.text = world?.lore ?? '';
     _tags = List<String>.from(world?.tags ?? const <String>[]);
     _forbiddenWordsController.text =
         (world?.forbiddenWords ?? <String>[]).join(', ');
@@ -130,6 +133,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
     _nameController.dispose();
     _summaryController.dispose();
     _descriptionController.dispose();
+    _loreController.dispose();
     _forbiddenWordsController.dispose();
     super.dispose();
   }
@@ -183,6 +187,7 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
       name: _nameController.text.trim(),
       summary: _summaryController.text.trim(),
       description: _descriptionController.text.trim(),
+      lore: _loreController.text.trim(),
       tags: _tags,
       forbiddenWords: _parseForbiddenWords(_forbiddenWordsController.text),
       entries: _entries,
@@ -270,6 +275,24 @@ class _WorldEditorFormState extends State<WorldEditorForm> {
                       prefixIcon: const Icon(Icons.auto_stories_outlined),
                       filled: true,
                       fillColor: theme.colorScheme.surface,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // 常驻设定集：每轮都注入，用来铺「这个世界本来是什么样」。
+                  AdaptiveTextField(
+                    controller: _loreController,
+                    minLines: 4,
+                    maxLines: 14,
+                    decoration: InputDecoration(
+                      labelText: '世界设定集（常驻，每轮都注入）',
+                      hintText: '势力关系、地理、时代、社会规则、常识禁忌……'
+                          '写这里的内容不靠关键词触发，永远在上下文里。\n'
+                          '建议 300-1500 字；太长会挤占对话预算。',
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.public),
+                      filled: true,
+                      fillColor: theme.colorScheme.surface,
+                      helperText: '词条适合「提到才出现」的名词；设定集适合「一直都在」的底子。',
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -602,6 +625,7 @@ class _WorldEntryModal extends StatefulWidget {
 class _WorldEntryModalState extends State<_WorldEntryModal> {
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
+  bool _alwaysOn = false;
   late final TextEditingController _keysController;
   late final TextEditingController _regexController;
   late final TextEditingController _ageController;
@@ -625,6 +649,7 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
     final WorldEntry? e = widget.initialEntry;
     _nameController = TextEditingController(text: e?.name ?? '');
     _descriptionController = TextEditingController(text: e?.description ?? '');
+    _alwaysOn = e?.alwaysOn ?? false;
     _keysController = TextEditingController(text: (e?.keys ?? <String>[]).join(', '));
     _regexController = TextEditingController(text: e?.keyRegex ?? '');
     _ageController = TextEditingController(text: e?.age ?? '');
@@ -691,6 +716,7 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
       id: widget.initialEntry?.id ?? newId(),
       name: name,
       description: _descriptionController.text.trim(),
+      alwaysOn: _alwaysOn,
       type: _type,
       gender: _type == WorldEntryType.person ? _gender : null,
       age: _type == WorldEntryType.person ? _ageController.text.trim() : null,
@@ -790,6 +816,16 @@ class _WorldEntryModalState extends State<_WorldEntryModal> {
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.notes),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _alwaysOn,
+                    title: const FitText('常驻（不靠关键词，每轮都注入）'),
+                    subtitle: const FitText('适合势力、地理、时代这类「一直都在」的设定；'
+                        '人物与物品建议保持关闭，等提到再出现。'),
+                    onChanged: (bool v) => setState(() => _alwaysOn = v),
                   ),
                   const SizedBox(height: 12),
 

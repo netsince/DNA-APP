@@ -16,6 +16,8 @@ class Conversation {
     this.identityId,
     this.pinned = false,
     this.bgmAnimated = false,
+    this.pins = const <String>[],
+    this.storyTime,
   });
 
   final String id;
@@ -42,6 +44,15 @@ class Conversation {
   /// false = 暂停，仅显示第一帧（默认）；true = 继续播放动画。
   final bool bgmAnimated;
 
+  /// 记忆钉：用户手动钉住、必须每轮都进上下文的短事实。
+  final List<String> pins;
+
+  /// 剧情内时间（"故事里现在是几点"）。
+  ///
+  /// 为空表示没设定过，取当前时间。「剧情时间」菜单可手动设定或跳跃，
+  /// 每轮也可以按预设自动推进。
+  final DateTime? storyTime;
+
   Conversation copyWith({
     String? taId,
     String? worldId,
@@ -58,6 +69,8 @@ class Conversation {
     String? identityId,
     bool? pinned,
     bool? bgmAnimated,
+    List<String>? pins,
+    DateTime? storyTime,
   }) {
     return Conversation(
       id: id,
@@ -76,6 +89,8 @@ class Conversation {
       identityId: identityId ?? this.identityId,
       pinned: pinned ?? this.pinned,
       bgmAnimated: bgmAnimated ?? this.bgmAnimated,
+      pins: pins ?? this.pins,
+      storyTime: storyTime ?? this.storyTime,
     );
   }
 
@@ -97,6 +112,8 @@ class Conversation {
       'identityId': identityId,
       'pinned': pinned,
       'bgmAnimated': bgmAnimated,
+      'pins': pins,
+      if (storyTime != null) 'storyTime': storyTime!.toIso8601String(),
     };
   }
 
@@ -144,6 +161,9 @@ class Conversation {
       identityId: json['identityId'] as String?,
       pinned: (json['pinned'] as bool?) ?? false,
       bgmAnimated: (json['bgmAnimated'] as bool?) ?? false,
+      pins: (json['pins'] as List?)?.whereType<String>().toList() ??
+          const <String>[],
+      storyTime: DateTime.tryParse((json['storyTime'] as String?) ?? ''),
     );
   }
 }
@@ -158,6 +178,10 @@ class ConversationMessage {
     this.summaryId,
     this.anchorMessageId,
     this.speakerTaId,
+    this.variants = const <String>[],
+    this.activeVariant = 0,
+    this.caption,
+    this.thought,
   });
 
   final String id;
@@ -169,7 +193,45 @@ class ConversationMessage {
   final String? anchorMessageId;
   final String? speakerTaId;
 
-  ConversationMessage copyWith({String? text, String? speakerTaId}) {
+  /// 多版本：这条回复的**全部**候选文本（含正在显示的 [text]）。
+  /// 为空表示只有一版；有值时 `variants[activeVariant] == text`。
+  final List<String> variants;
+
+  /// 当前显示的是第几版（对应 [variants] 的下标）。
+  final int activeVariant;
+
+  /// 图片消息的「视觉描述」：由视觉模型生成，喂给聊天模型、也显示在气泡下面。
+  final String? caption;
+
+  /// 角色思考：这条回复生成前的内心活动（`<thought>` 段）。
+  ///
+  /// 只在界面上按需展开（长按消息 →「查看思考」），不进正文、不进上下文。
+  /// 与运行期的 `ChatState.thoughtsByMessageId` 同源：前者活一次会话，这里落盘。
+  final String? thought;
+
+  /// 全部版本；没有多版本时就是单元素列表。
+  List<String> get allTexts =>
+      variants.isEmpty ? <String>[text] : variants;
+
+  /// 版本数。
+  int get variantCount => allTexts.length;
+
+  /// 切换到第 [index] 版（循环），返回新消息。
+  ConversationMessage withVariantIndex(int index) {
+    final List<String> pool = allTexts;
+    if (pool.length <= 1) return this;
+    final int i = ((index % pool.length) + pool.length) % pool.length;
+    return copyWith(text: pool[i], activeVariant: i);
+  }
+
+  ConversationMessage copyWith({
+    String? text,
+    String? speakerTaId,
+    List<String>? variants,
+    int? activeVariant,
+    String? caption,
+    String? thought,
+  }) {
     return ConversationMessage(
       id: id,
       role: role,
@@ -179,6 +241,10 @@ class ConversationMessage {
       summaryId: summaryId,
       anchorMessageId: anchorMessageId,
       speakerTaId: speakerTaId ?? this.speakerTaId,
+      variants: variants ?? this.variants,
+      activeVariant: activeVariant ?? this.activeVariant,
+      caption: caption ?? this.caption,
+      thought: thought ?? this.thought,
     );
   }
 
@@ -192,6 +258,10 @@ class ConversationMessage {
       'summaryId': summaryId,
       'anchorMessageId': anchorMessageId,
       'speakerTaId': speakerTaId,
+      if (variants.isNotEmpty) 'variants': variants,
+      if (activeVariant != 0) 'activeVariant': activeVariant,
+      if (caption != null && caption!.trim().isNotEmpty) 'caption': caption,
+      if (thought != null && thought!.trim().isNotEmpty) 'thought': thought,
     };
   }
 
@@ -205,6 +275,11 @@ class ConversationMessage {
       summaryId: json['summaryId'] as String?,
       anchorMessageId: json['anchorMessageId'] as String?,
       speakerTaId: json['speakerTaId'] as String?,
+      variants: (json['variants'] as List?)?.whereType<String>().toList() ??
+          const <String>[],
+      activeVariant: (json['activeVariant'] as int?) ?? 0,
+      caption: json['caption'] as String?,
+      thought: json['thought'] as String?,
     );
   }
 }

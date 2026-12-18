@@ -10,6 +10,7 @@ import 'package:dna/island_app/shutdown_page.dart';
 import 'package:dna/island_app/site_config.dart';
 import 'package:dna/island_app/theme/app_dimensions.dart';
 import 'package:dna/island_app/widgets/sticker_text.dart';
+import 'package:dna/widgets/fade_page_transition.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -98,7 +99,7 @@ class _MyAppState extends State<MyApp> {
     // 预测性返回（Predictive Back）：Android 13+ 的返回手势预览动画。
     const pageTransitionsTheme = PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.android: AppFadePageTransitionsBuilder(),
       },
     );
     return ThemeData(

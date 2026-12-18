@@ -15,8 +15,32 @@ mixin ChatStreamHandlers on ChatStateMixin {
     bool stoppedByUser = false;
     String? notice;
 
+    // 原生多模态：若最新一条用户消息是图片、且当前模型支持视觉，
+    // 直接把图发给模型（不再依赖「先描述」的视觉接口）。
+    final String modelName = widget.controller.settings.selectedModel;
+    ChatVision.noteModel(modelName);
+    List<Map<String, dynamic>>? rich;
+    if (ChatVision.activeForModel) {
+      final int imgIndex = _conversation.messages.lastIndexWhere(
+        (ConversationMessage m) => m.kind == 'image' && m.role == 'user',
+      );
+      if (imgIndex >= 0) {
+        final ConversationMessage img = _conversation.messages[imgIndex];
+        // 图片必须是这条上下文里最新的用户输入，否则历史图会被重复发送。
+        final bool isNewestUser = _conversation.messages
+            .skip(imgIndex + 1)
+            .where((ConversationMessage m) => m.role == 'user' && m.kind == 'message')
+            .isEmpty;
+        if (isNewestUser) {
+          rich = await ChatVision.buildRichPayload(payload: payload, image: img);
+        }
+      }
+    }
     // C2/C4:请求参数由控制器工厂从激活配置派生。
-    final LlmRequest request = widget.controller.buildLlmRequest(messages: payload);
+    final LlmRequest request = widget.controller.buildLlmRequest(
+      messages: payload,
+      richMessages: rich,
+    );
 
     await for (final LlmStreamChunk chunk
         in widget.controller.llmProvider.streamChatCompletion(request)) {
@@ -105,6 +129,11 @@ mixin ChatStreamHandlers on ChatStateMixin {
         : null;
     finalText = ChatMessageBuilder.stripOwnSpeakerPrefix(finalText, ownSpeakerName);
     message = message.copyWith(text: finalText);
+    // 思考落盘：运行期的 thoughtsByMessageId 只活一次会话，写进消息里才能回看。
+    final String finalThought = _thoughtsByMessageId[assistantId]?.text.trim() ?? '';
+    if (finalThought.isNotEmpty) {
+      message = message.copyWith(thought: finalThought);
+    }
 
     if (stoppedByUser) {
       setState(() => _sending = false);
@@ -142,6 +171,11 @@ mixin ChatStreamHandlers on ChatStateMixin {
   ) async {
     if (partial.text.trim().isEmpty) {
       return;
+    }
+    final String partialThought =
+        _thoughtsByMessageId[assistantId]?.text.trim() ?? '';
+    if (partialThought.isNotEmpty && (partial.thought ?? '').isEmpty) {
+      partial = partial.copyWith(thought: partialThought);
     }
     _conversation = _conversation.copyWith(
       messages: <ConversationMessage>[

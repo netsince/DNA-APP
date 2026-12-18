@@ -390,7 +390,7 @@ abstract class LlmServiceBase implements LlmProvider {
         includeSampling && supportsSamplingControls(request.model);
     return <String, dynamic>{
       'model': request.model,
-      'messages': request.messages,
+      'messages': request.richMessages ?? request.messages,
       if (samplingAllowed) ...<String, dynamic>{
         'temperature': request.temperature,
         'frequency_penalty': request.frequencyPenalty,

@@ -73,6 +73,78 @@ class AppPalette {
       canvas: Color(0xFF100D08),
       glassTint: Color(0xFFFFD9A3),
     ),
+    AppPalette(
+      key: 'sakura',
+      name: '夜樱',
+      canvas: Color(0xFF120A10),
+      glassTint: Color(0xFFFFC9E4),
+    ),
+    AppPalette(
+      key: 'mint',
+      name: '薄荷',
+      canvas: Color(0xFF06120F),
+      glassTint: Color(0xFFA8F0D8),
+    ),
+    AppPalette(
+      key: 'azure',
+      name: '海盐蓝',
+      canvas: Color(0xFF06101A),
+      glassTint: Color(0xFFA8DBFF),
+    ),
+    AppPalette(
+      key: 'copper',
+      name: '赤铜',
+      canvas: Color(0xFF120A06),
+      glassTint: Color(0xFFFFB98A),
+    ),
+    AppPalette(
+      key: 'moss',
+      name: '苔原绿',
+      canvas: Color(0xFF0A1007),
+      glassTint: Color(0xFFCCEB9E),
+    ),
+    AppPalette(
+      key: 'wine',
+      name: '酒红',
+      canvas: Color(0xFF120709),
+      glassTint: Color(0xFFFFA8A8),
+    ),
+    AppPalette(
+      key: 'steel',
+      name: '雾钢',
+      canvas: Color(0xFF0A0D11),
+      glassTint: Color(0xFFC6D3E3),
+    ),
+    AppPalette(
+      key: 'aurora',
+      name: '极光',
+      canvas: Color(0xFF06101C),
+      glassTint: Color(0xFF9FE8FF),
+    ),
+    AppPalette(
+      key: 'ember',
+      name: '暮橙',
+      canvas: Color(0xFF130C06),
+      glassTint: Color(0xFFFFC8A0),
+    ),
+    AppPalette(
+      key: 'iris',
+      name: '鸢尾',
+      canvas: Color(0xFF0A0A16),
+      glassTint: Color(0xFFB9B7FF),
+    ),
+    AppPalette(
+      key: 'sand',
+      name: '暖砂',
+      canvas: Color(0xFF120F0A),
+      glassTint: Color(0xFFE8D9BE),
+    ),
+    AppPalette(
+      key: 'teal',
+      name: '深青',
+      canvas: Color(0xFF05100F),
+      glassTint: Color(0xFF8FE6DD),
+    ),
   ];
 
   /// 默认预设。

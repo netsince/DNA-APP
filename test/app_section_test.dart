@@ -4,6 +4,7 @@ import 'package:dna/models/user_identity.dart';
 import 'package:dna/models/world.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/theme/tokens.dart';
+import 'package:dna/widgets/app_bottom_nav.dart';
 import 'package:dna/widgets/app_section.dart';
 import 'package:dna/widgets/fit_text.dart';
 import 'package:dna/pages/conversation_create_page.dart';
@@ -213,8 +214,14 @@ void main() {
 
   testWidgets('时长随距离递增且封顶', (WidgetTester tester) async {
     expect(sectionTravelDuration(1), AppMotion.sectionTravel);
-    expect(sectionTravelDuration(2), const Duration(milliseconds: 390));
-    expect(sectionTravelDuration(3), const Duration(milliseconds: 480));
+    expect(
+      sectionTravelDuration(2),
+      AppMotion.sectionTravel + AppMotion.sectionTravelStep,
+    );
+    expect(
+      sectionTravelDuration(3),
+      AppMotion.sectionTravel + AppMotion.sectionTravelStep * 2,
+    );
     expect(sectionTravelDuration(10), AppMotion.sectionTravelCap);
   });
 
@@ -237,18 +244,22 @@ void main() {
     );
     expect(bar.selectedIndex, 0);
 
-    // 底栏点「世界」:横向飞行(底栏顺序:主页0 → 群聊1 → 我家2 → 世界3)。
+    // 底栏点「世界」:横向飞行(底栏顺序:主页0 → 群聊1 → 我家2 → 朋友圈3 → 世界4;
+    // 用 sectionsFor 现算,避免再次插栏后这里又对不上)。
     tester
         .state<AppSectionShellState>(find.byType(AppSectionShell))
         .navigateTo(AppSection.world, axis: Axis.horizontal);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150)); // 飞行中段
+    await tester.pump(const Duration(milliseconds: 90)); // 飞行中段（AppMotion.transform 的一半上下）
 
     // 框架不动:底栏仍然在场,选中项立即切到目标(位置固定的证据)。
     final NavigationBar barMid = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(barMid.selectedIndex, 3);
+    expect(
+      barMid.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
     expect(find.byType(NavigationBar), findsOneWidget);
     // 标题栏槽位已切到目标栏目(旧标题消失;
     // 「世界」与底栏 label 重名,以「消息」清零为标题切换的证据)。
@@ -261,7 +272,10 @@ void main() {
     final NavigationBar barEnd = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(barEnd.selectedIndex, 3);
+    expect(
+      barEnd.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
   });
 
   testWidgets('右上角按钮:方块放大成整页、图标原样飞到中央;关闭后各自缩回', (WidgetTester tester) async {
@@ -305,7 +319,7 @@ void main() {
       lessThan((sourceCenter - screenCenter).distance),
     );
 
-    await tester.pump(const Duration(milliseconds: 150)); // 继续飞
+    await tester.pump(const Duration(milliseconds: 50)); // 继续飞（总时长按 AppMotion.transform,再走一小段仍在途中）
     // 方块继续长大(证明是"放大过程",不是一次到位)。
     final Size blockLate = tester.getSize(block);
     expect(blockLate.width, greaterThan(blockEarly.width));
@@ -458,7 +472,10 @@ void main() {
     final NavigationBar back = tester.widget<NavigationBar>(
       find.byType(NavigationBar),
     );
-    expect(back.selectedIndex, 3);
+    expect(
+      back.selectedIndex,
+      AppBottomNav.sectionsFor(c).indexOf(AppSection.world),
+    );
   });
 
   testWidgets('系统返回:非主页栏目按返回 → 回主页', (WidgetTester tester) async {

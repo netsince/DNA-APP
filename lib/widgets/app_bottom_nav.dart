@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../state/app_controller.dart';
 import 'app_section.dart';
+import 'liquid_glass.dart';
 
 /// 底部导航栏承载的全部栏目（主页 / 群聊 / 我家 / 世界 / 社区）。
 /// 注意：AppSection 枚举里 identity、settings 不在底栏中，
@@ -13,6 +14,7 @@ const List<AppSection> _allSections = <AppSection>[
   AppSection.home,
   AppSection.groupChats,
   AppSection.myHome,
+  AppSection.moments,
   AppSection.world,
   AppSection.community,
 ];
@@ -63,16 +65,30 @@ class AppBottomNav extends StatelessWidget {
     // NavigationBar（它一崩就是整棵树）。
     final int rawIndex = sections.indexOf(current);
     final int selectedIndex = rawIndex < 0 ? 0 : rawIndex;
-    return NavigationBar(
-      selectedIndex: selectedIndex,
-      onDestinationSelected: (int index) {
-        AppSectionShell.maybeOf(
-          context,
-        )?.navigateTo(sections[index], axis: Axis.horizontal);
-      },
-      destinations: <Widget>[
-        for (final AppSection s in sections) _destination(s),
-      ],
+    // 液态玻璃：底栏是一块压在内容上方的玻璃板，厚度、描边、镜面
+    // 与其它面板同一族；顶部圆角让下面滑过的内容有"切过去"的实感。
+    // blur 走全局质感档（不写死 12），三档切换时底栏跟着一起变。
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return LiquidGlass(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      fill: cs.surface.withValues(alpha: 0.34),
+      tint: cs.primary,
+      intensity: 0.9,
+      lite: true,
+      child: NavigationBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        selectedIndex: selectedIndex,
+        onDestinationSelected: (int index) {
+          AppSectionShell.maybeOf(
+            context,
+          )?.navigateTo(sections[index], axis: Axis.horizontal);
+        },
+        destinations: <Widget>[
+          for (final AppSection s in sections) _destination(s),
+        ],
+      ),
     );
   }
 
@@ -92,6 +108,11 @@ class AppBottomNav extends StatelessWidget {
             icon: Icon(Icons.people_outline),
             selectedIcon: Icon(Icons.people),
             label: '我家',
+          ),
+        AppSection.moments => const NavigationDestination(
+            icon: Icon(Icons.photo_library_outlined),
+            selectedIcon: Icon(Icons.photo_library),
+            label: '朋友圈',
           ),
         AppSection.world => const NavigationDestination(
             icon: Icon(Icons.public_outlined),

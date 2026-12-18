@@ -196,7 +196,7 @@ class _ChatQuickSidebarState extends State<ChatQuickSidebar> {
           // Material 祖先(InkWell 会直接报错),所以自己带一个;
           // 底色用半透明,配合上面的模糊透出底下的角色立绘。
           child: Material(
-            color: colorScheme.surface.withValues(alpha: 0.72),
+            color: colorScheme.surface.withValues(alpha: GlassQualityStore.instance.alphaOf(0.42)),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(

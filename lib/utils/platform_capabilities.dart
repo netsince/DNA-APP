@@ -9,8 +9,9 @@ abstract class PlatformCapabilities {
   static const bool offlineTtsRemoved = true;
   PlatformCapabilities._();
 
-  /// 离线语音输入（sherpa-onnx + record）。
-  static bool get voiceInputSupported => false;
+  /// 语音输入：Android 走系统 SpeechRecognizer，其余平台不支持。
+  static bool get voiceInputSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// 端侧语音合成（ChatTTS + onnxruntime）。
   static bool get ttsSupported => !kIsWeb;

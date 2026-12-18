@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>DNA ULTRA · 液态玻璃 UI</title>
+<style>
+:root{
+  /* —— 取自 App 的调色板（DnaTheme） —— */
+  --canvas:#080a0d;
+  --canvas-soft:#0c1015;
+  --seed:#147b74;
+  --seed-bright:#2fd4c4;
+  --ink:#edeff3;
+  --ink-2:#a7b0bd;
+  --ink-3:#6e7885;
+
+  /* —— 玻璃参数（滑杆可调） —— */
+  --blur:20px;
+  --sat:106%;
+  --bri:1.02;
+  --tint:rgba(255,255,255,.038);
+  --tint-strong:rgba(255,255,255,.16);
+  --edge:rgba(255,255,255,.52);
+  --radius:22px;
+
+  /* —— 跟随触点的镜面高光位置 —— */
+  --mx:50%;
+  --my:0%;
+}
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body{ margin:0; height:100%; }
+html{ background:#05070a; }
+body{
+  font-family:"Source Han Sans SC","PingFang SC","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  color:var(--ink);
+  background:#05070a;
+  display:grid; place-items:center;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+
+/* ══════════ 背景：只有它真的在动，玻璃才「活」 ══════════ */
+.device{ position:relative; width:430px; height:932px; overflow:hidden;
+  border-radius:36px; isolation:isolate;
+  box-shadow:0 40px 90px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08),
+             inset 0 0 0 1px rgba(255,255,255,.05); }
+/* 暗角：把边压下去，中间的玻璃才会「浮」起来 */
+.device::after{ content:""; position:absolute; inset:0; z-index:3; pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 12%, transparent 46%, rgba(0,0,0,.42) 100%);
+  border-radius:inherit; }
+.bg{ position:absolute; inset:0; z-index:0; overflow:hidden;
+  background:
+    radial-gradient(940px 660px at 2% -6%, rgba(20,123,116,.60) 0%, transparent 62%),
+    radial-gradient(700px 540px at 102% 6%, rgba(255,146,74,.26) 0%, transparent 66%),
+    radial-gradient(780px 780px at 50% 114%, rgba(112,66,255,.26) 0%, transparent 70%),
+    linear-gradient(180deg,#05070a 0%, #0a0f14 44%, #05080b 100%);
+}
+/* 背景被摄物：玻璃要有「可辨识的东西」被它糊掉，透明度才看得出来 */
+.portrait{ position:absolute; left:50%; top:22%; width:330px; height:440px;
+  transform:translateX(-46%) rotate(-9deg);
+  border-radius:140px 64px 140px 64px;
+  background:linear-gradient(158deg,#2fd4c4 0%, #147b74 34%, #10384f 66%, #3b1f5e 100%);
+  opacity:.72; }
+.portrait::after{ content:"DNA"; position:absolute; right:2px; bottom:-6px;
+  font-family:ui-serif,Georgia,serif; font-weight:800; font-size:104px; letter-spacing:-7px;
+  color:rgba(255,255,255,.14); }
+}
+.orb{ position:absolute; border-radius:50%; filter:blur(84px); opacity:.30; will-change:transform; }
+.orb.a{ width:380px; height:380px; left:-90px; top:90px; opacity:.5;
+  background:radial-gradient(circle at 42% 38%, var(--seed-bright), #0f5b56 64%, transparent 74%);
+  animation:drift-a 22s ease-in-out infinite alternate; }
+.orb.b{ width:320px; height:320px; right:-90px; top:400px; opacity:.36;
+  background:radial-gradient(circle at 55% 45%, #ffb066, #8a3a14 62%, transparent 74%);
+  animation:drift-b 26s ease-in-out infinite alternate; }
+.orb.c{ width:440px; height:440px; left:18%; bottom:-160px;
+  background:radial-gradient(circle at 50% 50%, #37e0c8, #0d4a45 58%, transparent 72%); opacity:.4;
+  animation:drift-c 31s ease-in-out infinite alternate; }
+/* 一条斜射光带：玻璃压上去就能看见折射与衰减 */
+.beam{ position:absolute; left:-30%; top:-10%; width:120%; height:46%;
+  background:linear-gradient(102deg, transparent 0%, rgba(120,255,238,.16) 38%, rgba(255,255,255,.22) 50%, rgba(120,255,238,.10) 62%, transparent 100%);
+  filter:blur(26px); transform:rotate(-14deg); opacity:.7; animation:drift-d 18s ease-in-out infinite alternate; }
+@keyframes drift-d{ from{ transform:rotate(-14deg) translate3d(-10px,0,0); } to{ transform:rotate(-11deg) translate3d(26px,18px,0); } }
+/* 虹彩条纹：被 blur 糊开以后才会出现彩色边，这是「液态」而不是「磨砂」的关键 */
+.prism{ position:absolute; left:-12%; right:-12%; top:40%; height:170px; opacity:.26;
+  background:repeating-linear-gradient(96deg,
+    rgba(255,64,160,.45) 0 13px, rgba(255,190,80,.38) 13px 26px,
+    rgba(80,255,200,.40) 26px 39px, rgba(90,150,255,.45) 39px 52px);
+  filter:blur(34px); transform:rotate(-8deg);
+  animation:drift-d 24s ease-in-out infinite alternate; }
+@keyframes drift-a{ from{ transform:translate3d(0,0,0) scale(1); } to{ transform:translate3d(46px,70px,0) scale(1.12); } }
+@keyframes drift-b{ from{ transform:translate3d(0,0,0) scale(1.06); } to{ transform:translate3d(-54px,-46px,0) scale(.94); } }
+@keyframes drift-c{ from{ transform:translate3d(0,0,0) scale(1); } to{ transform:translate3d(30px,-64px,0) scale(1.1); } }
+
+/* 细网格：检验「背景有没有真的被玻璃吃掉」 */
+.grid{ position:absolute; inset:0; opacity:.055;
+  background-image:
+    linear-gradient(rgba(255,255,255,.55) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.55) 1px,transparent 1px);
+  background-size:46px 46px;
+  -webkit-mask-image:radial-gradient(120% 90% at 50% 0%,#000 18%,transparent 76%);
+  mask-image:radial-gradient(120% 90% at 50% 0%,#000 18%,transparent 76%);
+}
+/* 颗粒：玻璃内壁的磨砂质感，纯 CSS 生成，不引外部图 */
+.grain{ position:absolute; inset:0; opacity:.05; pointer-events:none;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='.6'/></svg>");
+  background-size:120px 120px; mix-blend-mode:overlay;
+}
+
+/* ══════════ 核心：一块玻璃 ══════════ */
+.glass{
+  position:relative;
+  background:linear-gradient(180deg, rgba(255,255,255,.085) 0%, rgba(255,255,255,.018) 40%, rgba(255,255,255,.042) 100%);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat)) brightness(var(--bri));
+  backdrop-filter:blur(var(--blur)) saturate(var(--sat)) brightness(var(--bri));
+  border-radius:var(--radius);
+  box-shadow:
+    0 18px 46px rgba(0,0,0,.46),
+    0 2px 6px rgba(0,0,0,.30),
+    inset 0 1px 0 rgba(255,255,255,.22),
+    inset 0 -1px 0 rgba(0,0,0,.26);
+  isolation:isolate;
+  overflow:hidden;
+}
+/* 边缘：1px 渐变描边（上亮下暗），模拟玻璃厚度被光打到 */
+.glass::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; padding:1px;
+  background:linear-gradient(160deg,
+    var(--edge) 0%, rgba(255,255,255,.06) 26%,
+    rgba(255,255,255,0) 52%,
+    rgba(255,255,255,.10) 80%, rgba(255,255,255,.22) 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  pointer-events:none; z-index:2;
+}
+/* 镜面：跟着触点走的一团柔光，玻璃「液态」的来源 */
+.glass::after{
+  content:""; position:absolute; inset:-40%; z-index:1; pointer-events:none;
+  background:radial-gradient(closest-side circle at var(--mx) var(--my),
+    rgba(255,255,255,.30) 0%, rgba(255,255,255,.10) 34%, transparent 68%);
+  opacity:.75; mix-blend-mode:screen;
+  transition:opacity .35s ease;
+}
+.glass.press::after{ opacity:1; }
+/* 顶部液面高光：静态的一层，负责「厚度」 */
+.sheen{ position:absolute; inset:0; z-index:1; pointer-events:none; border-radius:inherit;
+  background:linear-gradient(180deg, rgba(255,255,255,.11) 0%, rgba(255,255,255,.03) 16%, transparent 40%); }
+
+/* ══════════ 布局 ══════════ */
+.app{ position:relative; z-index:2; height:100%; width:100%; display:flex; flex-direction:column; overflow:hidden;
+  padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px); }
+
+/* 顶栏 */
+.topbar{ display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:18px; flex:0 0 auto;
+  width:100%; min-width:0; }
+.topbar .avatar{ width:34px; height:34px; border-radius:11px; flex:0 0 auto;
+  background:linear-gradient(150deg,var(--seed-bright),#0d5a55 72%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(20,123,116,.45); }
+.topbar .who{ flex:1 1 auto; min-width:0; }
+.topbar .name{ font-size:15px; font-weight:600; letter-spacing:.2px; }
+.topbar .sub{ font-size:11px; color:var(--ink-2); margin-top:2px; }
+.topbar .act{ display:flex; gap:6px; }
+.iconbtn{ width:32px; height:32px; border-radius:11px; border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.06); color:var(--ink); font-size:14px; line-height:30px; text-align:center;
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+
+/* 消息区 */
+.msgs{ flex:1 1 auto; width:100%; min-width:0; overflow-y:auto; overflow-x:hidden; padding:12px 2px 96px;
+  display:flex; flex-direction:column; gap:12px; scrollbar-width:none; }
+.msgs::-webkit-scrollbar{ display:none; }
+
+.row{ display:flex; gap:9px; align-items:flex-end; width:100%; min-width:0; }
+.row.me{ justify-content:flex-end; }
+
+.bubble{ max-width:78%; min-width:0; padding:11px 14px; font-size:14px; line-height:1.62;
+  border-radius:18px; position:relative; word-break:break-word; overflow-wrap:anywhere; }
+.bubble.ai{ border-bottom-left-radius:7px; color:var(--ink); }
+.bubble.me{ border-bottom-right-radius:7px;
+  background:linear-gradient(168deg, rgba(47,212,196,.20), rgba(20,123,116,.24));
+  border:1px solid rgba(47,212,196,.24); color:#e9fffb;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 10px 26px rgba(0,0,0,.32); }
+.bubble .meta{ display:block; margin-top:6px; font-size:10.5px; color:rgba(255,255,255,.42); letter-spacing:.3px; }
+
+/* 卡片气泡：玻璃里再套一层玻璃 */
+.cardmsg{ padding:0; overflow:hidden; }
+.cardmsg .cover{ display:flex; gap:10px; padding:12px; align-items:center; }
+.cardmsg .pic{ width:54px; height:54px; border-radius:14px; flex:0 0 auto;
+  background:linear-gradient(150deg,#3ad8c6,#0e5f5a 70%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5); }
+.cardmsg h4{ margin:0 0 4px; font-size:14px; font-weight:600; }
+.cardmsg p{ margin:0; font-size:11.5px; color:var(--ink-2); line-height:1.5; }
+.chips{ display:flex; gap:6px; padding:0 12px 11px; flex-wrap:wrap; }
+.chip{ font-size:10.5px; padding:3px 9px; border-radius:999px; color:var(--ink-2);
+  border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.05); }
+.chip.on{ color:#d8fff9; border-color:rgba(47,212,196,.45); background:rgba(47,212,196,.16); }
+
+/* 悬浮玻璃 dock */
+.dock{ position:absolute; right:16px; bottom:calc(env(safe-area-inset-bottom) + 74px); z-index:5;
+  display:flex; flex-direction:column; gap:8px; }
+.dock .fab{ width:46px; height:46px; border-radius:16px; display:grid; place-items:center;
+  font-size:17px; color:#eafdfa;
+  background:linear-gradient(160deg, rgba(47,212,196,.42), rgba(20,123,116,.42)); }
+.dock .fab.small{ width:40px; height:40px; border-radius:14px; font-size:14px;
+  background:rgba(255,255,255,.08); color:var(--ink); }
+
+/* 输入条 */
+.composer{ flex:0 0 auto; width:100%; min-width:0; display:flex; align-items:flex-end; gap:8px;
+  padding:8px 8px 8px 14px; border-radius:20px; }
+.composer textarea{ flex:1 1 auto; min-height:22px; max-height:96px; resize:none; border:none; outline:none;
+  background:transparent; color:var(--ink); font:inherit; font-size:14px; line-height:1.5; padding:6px 0; }
+.composer textarea::placeholder{ color:var(--ink-3); }
+.send{ width:38px; height:38px; border-radius:13px; border:none; flex:0 0 auto; font-size:15px;
+  color:#04211f; font-weight:700; cursor:pointer;
+  background:linear-gradient(160deg,#4ad6c7,#127f77);
+  box-shadow:0 6px 16px rgba(20,123,116,.38),inset 0 1px 0 rgba(255,255,255,.44); }
+.send:active{ transform:translateY(1px); }
+
+/* ══════════ 调参面板 ══════════ */
+.gear{ position:absolute; right:12px; top:calc(env(safe-area-inset-top) + 62px); z-index:9;
+  width:26px; height:26px; border-radius:9px; display:grid; place-items:center; font-size:12px; opacity:.6;
+  color:var(--ink-2); border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+.panel{ position:absolute; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); z-index:10;
+  padding:14px 16px 16px; transform:translateY(130%); transition:transform .34s cubic-bezier(.2,.8,.2,1);
+  border-radius:20px; }
+.panel.open{ transform:translateY(0); }
+.panel h5{ margin:0 0 10px; font-size:12px; font-weight:600; color:var(--ink-2); letter-spacing:.6px; }
+.field{ display:flex; align-items:center; gap:10px; margin:7px 0; font-size:11.5px; color:var(--ink-2); }
+.field label{ width:74px; flex:0 0 auto; }
+.field input[type=range]{ flex:1 1 auto; -webkit-appearance:none; height:3px; border-radius:2px;
+  background:rgba(255,255,255,.18); outline:none; }
+.field input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:15px; height:15px; border-radius:50%;
+  background:linear-gradient(160deg,#8ffbef,#19a79a); box-shadow:0 2px 8px rgba(0,0,0,.5); }
+.field .val{ width:46px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink-3); }
+
+/* 时间分隔 / 图片卡 / 语音条 */
+.daysep{ align-self:center; font-size:10.5px; color:var(--ink-3); letter-spacing:.8px;
+  padding:2px 10px; border-radius:999px; background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.07); }
+.imgcard{ padding:0; overflow:hidden; width:66%; }
+.imgcard .thumb{ height:116px; background:
+  radial-gradient(120% 120% at 10% 6%, rgba(47,212,196,.55), transparent 60%),
+  radial-gradient(100% 100% at 94% 100%, rgba(255,146,74,.42), transparent 62%),
+  linear-gradient(150deg,#0b222a,#12182a 58%,#241230);
+  position:relative; }
+.imgcard .thumb::before{ content:""; position:absolute; left:14px; top:16px; width:34px; height:34px;
+  border-radius:50%; background:radial-gradient(circle at 34% 30%, rgba(255,255,255,.85), rgba(255,255,255,.18) 62%, transparent 70%); }
+.imgcard .thumb::after{ content:"02:14"; position:absolute; right:8px; bottom:7px; font-size:10px;
+  padding:2px 7px; border-radius:8px; background:rgba(0,0,0,.42); color:#e9f6ff; }
+.imgcard .cap{ padding:9px 12px 11px; font-size:12px; color:var(--ink-2); }
+.voice{ display:flex; align-items:center; gap:9px; padding:2px 2px; }
+.voice .play{ width:26px; height:26px; border-radius:50%; flex:0 0 auto; display:grid; place-items:center;
+  font-size:10px; color:#04211f; background:linear-gradient(160deg,#57e8d8,#149a90); }
+.wave{ display:flex; align-items:center; gap:2.5px; height:22px; }
+.wave i{ display:block; width:2.5px; border-radius:2px; background:rgba(255,255,255,.55); }
+@keyframes rise{ from{ opacity:0; transform:translateY(10px) scale(.98); } to{ opacity:1; transform:none; } }
+.row.new{ animation:rise .34s cubic-bezier(.2,.8,.2,1) both; }
+</style>
+</head>
+<body>
+<div class="device">
+<div class="bg">
+  <div class="orb a"></div><div class="orb b"></div><div class="orb c"></div><div class="beam"></div><div class="prism"></div>
+  <div class="portrait"></div>
+  <div class="grid"></div><div class="grain"></div>
+</div>
+
+<div class="app">
+  <div class="topbar glass">
+    <div class="sheen"></div>
+    <div class="avatar"></div>
+    <div class="who">
+      <div class="name">雾岛 澪</div>
+      <div class="sub">在线 · 玻璃界面预览</div>
+    </div>
+    <div class="act">
+      <div class="iconbtn">⋯</div>
+      <div class="iconbtn">☰</div>
+    </div>
+  </div>
+
+  <div class="msgs" id="msgs">
+    <div class="row ai">
+      <div class="bubble ai glass"><div class="sheen"></div>今天的界面试了新的做法：把「模糊」交还给浏览器合成器。<span class="meta">21:04</span></div>
+    </div>
+    <div class="row me">
+      <div class="bubble me">所以这块是直接吃后景，不是画上去的假玻璃？</div>
+    </div>
+    <div class="row ai">
+      <div class="bubble ai glass cardmsg">
+        <div class="sheen"></div>
+        <div class="cover">
+          <div class="pic"></div>
+          <div>
+            <h4>backdrop-filter</h4>
+            <p>blur(20px) saturate(106%) brightness(1.02)</p>
+          </div>
+        </div>
+        <div class="chips">
+          <span class="chip on">真实模糊</span>
+          <span class="chip">边缘光</span>
+          <span class="chip">镜面跟随</span>
+          <span class="chip">颗粒</span>
+        </div>
+      </div>
+    </div>
+    <div class="row me">
+      <div class="bubble me">背景动起来看看，边缘会有那种厚度感。</div>
+    </div>
+    <div class="row ai">
+      <div class="bubble ai glass"><div class="sheen"></div>把手指按在玻璃上，光会跟着走。<span class="meta">21:07</span></div>
+    </div>
+
+    <div class="daysep">今天 21:12</div>
+
+    <div class="row ai">
+      <div class="bubble ai glass imgcard">
+        <div class="thumb"></div>
+        <div class="cap">把这张截图放进气泡里，玻璃会把它的边缘吞掉一点。</div>
+      </div>
+    </div>
+
+    <div class="row me">
+      <div class="bubble me">模糊是背景的，不是图的。</div>
+    </div>
+
+    <div class="row ai">
+      <div class="bubble ai glass">
+        <div class="sheen"></div>
+        <div class="voice">
+          <div class="play">▶</div>
+          <div class="wave"><i style="height:7px"></i><i style="height:13px"></i><i style="height:19px"></i><i style="height:11px"></i><i style="height:17px"></i><i style="height:9px"></i><i style="height:15px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:6px"></i></div>
+          <span class="meta" style="margin:0">0:12</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dock">
+    <div class="fab glass">＋</div>
+    <div class="fab small glass">✦</div>
+  </div>
+
+  <div class="composer glass">
+    <div class="sheen"></div>
+    <textarea id="input" rows="1" placeholder="说点什么…"></textarea>
+    <button class="send" id="send">↑</button>
+  </div>
+</div>
+
+<div class="gear" id="gear">⚙</div>
+<div class="panel glass" id="panel">
+  <div class="sheen"></div>
+  <h5>玻璃参数</h5>
+  <div class="field"><label>模糊</label><input type="range" id="blur" min="0" max="48" value="20"><span class="val" id="v-blur">20px</span></div>
+  <div class="field"><label>饱和</label><input type="range" id="sat" min="100" max="260" value="106"><span class="val" id="v-sat">106%</span></div>
+  <div class="field"><label>亮度</label><input type="range" id="bri" min="90" max="125" value="102"><span class="val" id="v-bri">1.02</span></div>
+  <div class="field"><label>圆角</label><input type="range" id="rad" min="8" max="34" value="22"><span class="val" id="v-rad">22px</span></div>
+  <div class="field"><label>描边</label><input type="range" id="edge" min="0" max="60" value="52"><span class="val" id="v-edge">.52</span></div>
+</div>
+
+</div>
+
+<script>
+(function(){
+  var root = document.documentElement;
+
+  /* 镜面跟随：每块玻璃自己记住触点位置 */
+  function track(el){
+    function move(e){
+      var r = el.getBoundingClientRect();
+      var p = e.touches ? e.touches[0] : e;
+      var x = ((p.clientX - r.left) / r.width) * 100;
+      var y = ((p.clientY - r.top) / r.height) * 100;
+      el.style.setProperty('--mx', x.toFixed(1) + '%');
+      el.style.setProperty('--my', y.toFixed(1) + '%');
+    }
+    el.addEventListener('pointermove', move, {passive:true});
+    el.addEventListener('touchmove', move, {passive:true});
+    el.addEventListener('pointerdown', function(e){ el.classList.add('press'); move(e); }, {passive:true});
+    el.addEventListener('pointerup', function(){ el.classList.remove('press'); }, {passive:true});
+    el.addEventListener('pointercancel', function(){ el.classList.remove('press'); }, {passive:true});
+  }
+  document.querySelectorAll('.glass').forEach(track);
+
+  /* 打开就停在最新一条 */
+  var box = document.getElementById('msgs');
+  box.scrollTop = box.scrollHeight;
+
+  /* 滑杆 */
+  var map = {
+    blur: function(v){ root.style.setProperty('--blur', v + 'px'); return v + 'px'; },
+    sat: function(v){ root.style.setProperty('--sat', v + '%'); return v + '%'; },
+    bri: function(v){ var b = (v/100).toFixed(2); root.style.setProperty('--bri', b); return b; },
+    rad: function(v){ root.style.setProperty('--radius', v + 'px'); return v + 'px'; },
+    edge: function(v){ var a = (v/100).toFixed(2); root.style.setProperty('--edge', 'rgba(255,255,255,' + a + ')'); return '.' + v; }
+  };
+  Object.keys(map).forEach(function(k){
+    var el = document.getElementById(k), out = document.getElementById('v-' + k);
+    if (!el) return;
+    el.addEventListener('input', function(){ out.textContent = map[k](el.value); });
+  });
+
+  var panelEl = document.getElementById('panel');
+  document.getElementById('gear').addEventListener('click', function(){
+    panelEl.classList.toggle('open');
+  });
+  /* 方便截图/演示：打开页面时带 #panel 就直接展开调参面板 */
+  if (location.hash === '#panel') panelEl.classList.add('open');
+
+  /* 发一条消息：验证玻璃在滚动、局部刷新时都不会掉帧 */
+  var msgs = document.getElementById('msgs');
+  var input = document.getElementById('input');
+  var send = document.getElementById('send');
+  function push(){
+    var t = input.value.trim();
+    if (!t) return;
+    var row = document.createElement('div');
+    row.className = 'row me new';
+    var b = document.createElement('div');
+    b.className = 'bubble me';
+    b.textContent = t;
+    row.appendChild(b);
+    msgs.appendChild(row);
+    input.value = '';
+    input.style.height = 'auto';
+    msgs.scrollTop = msgs.scrollHeight;
+    setTimeout(function(){
+      var r2 = document.createElement('div');
+      r2.className = 'row ai new';
+      var b2 = document.createElement('div');
+      b2.className = 'bubble ai glass';
+      var sh = document.createElement('div'); sh.className = 'sheen';
+      b2.appendChild(sh);
+      b2.appendChild(document.createTextNode('这一条是 CSS 玻璃在 WebView 里合成的，没有一帧是 Flutter 画的。'));
+      var meta = document.createElement('span'); meta.className = 'meta';
+      var d = new Date();
+      meta.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      b2.appendChild(meta);
+      track(b2);
+      r2.appendChild(b2);
+      msgs.appendChild(r2);
+      msgs.scrollTop = msgs.scrollHeight;
+    }, 420);
+  }
+  send.addEventListener('click', push);
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); push(); }
+  });
+  input.addEventListener('input', function(){
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 96) + 'px';
+  });
+window.addEventListener('load', function(){document.title='VW='+innerWidth+' SW='+document.documentElement.scrollWidth+' BUB='+(document.querySelector('.row.me .bubble')||{getBoundingClientRect:function(){return{width:0}}}).getBoundingClientRect().width;});
+})();
+</script>
+</body>
+</html>

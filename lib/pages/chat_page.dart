@@ -1,8 +1,11 @@
+import '../widgets/glass_quality.dart';
+import '../widgets/tutorial_sheet.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:palette_generator/palette_generator.dart';
@@ -15,17 +18,27 @@ import '../utils/api_guard.dart';
 import '../utils/dialogs.dart';
 import '../utils/ui_feedback.dart';
 import '../widgets/app_content_frame.dart';
+import 'chat/widgets/pins_sheet.dart';
+import 'chat/widgets/story_time_sheet.dart';
 import '../models/conversation.dart';
 import '../models/app_settings.dart';
 import '../services/cloud_tts_service.dart';
+import '../services/memory_service.dart';
+import '../services/proactive_chat_service.dart';
+import '../services/chat_export_service.dart';
+import '../models/prompt_strategy.dart';
 import '../models/quick_reply.dart';
 import '../models/ta.dart';
 import '../models/user_identity.dart';
 import '../models/service_results.dart';
 import '../models/world.dart';
 import '../services/conversation_export_import_service.dart';
+import '../services/chat_vision.dart';
+import '../widgets/liquid_glass.dart';
+import '../services/conversation_markdown_export.dart';
 import '../services/bgm_player.dart';
 import '../services/image_storage.dart';
+import '../services/vision_caption_service.dart';
 import '../services/llm_request.dart';
 import '../services/llm_stream_chunk.dart';
 import '../services/resume_service.dart';
@@ -44,6 +57,10 @@ import 'chat/world_lorebook.dart';
 import 'chat/state/chat_state.dart';
 import 'chat/state/chat_controller.dart';
 import 'chat/ui/widgets/chat_app_bar.dart';
+import 'settings/tts_settings_page.dart';
+import 'settings/conversation_prompt_strategy_page.dart';
+import 'ta_editor_page.dart';
+import 'memory_page.dart';
 import 'chat/ui/widgets/animated_background.dart';
 import 'chat/ui/widgets/chat_input_bar.dart';
 import 'chat/ui/widgets/chat_message_list.dart';
@@ -53,6 +70,7 @@ import '../widgets/ta_avatar.dart';
 
 part 'chat/state/chat_state_mixin.dart';
 part 'chat/ui/chat_quick_sidebar.dart';
+part 'chat/ui/chat_settings_drawer.dart';
 part 'chat/ui/chat_ui_helpers.dart';
 part 'chat/ui/chat_search.dart';
 part 'chat/builders/chat_payload_builders.dart';
@@ -63,6 +81,7 @@ part 'chat/actions/chat_actions_send.dart';
 part 'chat/actions/chat_actions_inspiration.dart';
 part 'chat/actions/chat_actions_snapshots.dart';
 part 'chat/actions/chat_actions_summary_ui.dart';
+part 'chat/actions/chat_actions_media.dart';
 
 /// 聊天页。
 ///
@@ -170,6 +189,8 @@ class _ChatPageState extends State<ChatPage>
   void initState() {
     super.initState();
     _rememberCurrentConversation();
+    // 长期记忆要先加载，promptTextFor 才是同步可读的缓存。
+    unawaited(MemoryService.instance.ensureLoaded());
   }
 
   @override
@@ -729,7 +750,11 @@ class _ChatConversationViewState extends State<ChatConversationView>
         ChatActionsSend,
         ChatActionsInspiration,
         ChatActionsSnapshots,
+        ChatActionsMedia,
         ChatActionsSummaryUi {
+  /// 右侧「角色速调」抽屉的 Scaffold 把手（顶栏按钮要靠它 openEndDrawer）。
+  final GlobalKey<ScaffoldState> _settingsDrawerKey = GlobalKey<ScaffoldState>();
+
   // 沉浸模式：隐藏顶栏与底部输入岛，纯享全屏立绘与对话
   bool _immersiveUiHidden = false;
 
@@ -787,7 +812,9 @@ class _ChatConversationViewState extends State<ChatConversationView>
     // 方形头像 / 竖屏图 / 横屏图，取第一张存在的图片，确保只要有角色卡图片就能取色。
     final bool useLandscape =
         MediaQuery.of(context).size.width >= MediaQuery.of(context).size.height;
+    final String customBgRef = widget.controller.settings.chatBackgroundRef;
     final List<String?> candidates = <String?>[
+      if (customBgRef.isNotEmpty) customBgRef,
       if (_conversation.backgroundMode == 'image')
         ta?.images[useLandscape ? 'landscape' : 'portrait'],
       ta?.images['square'],
@@ -991,29 +1018,44 @@ class _ChatConversationViewState extends State<ChatConversationView>
     setState(() {});
   }
 
-  Future<void> _exportCurrentConversation() async {
-    final ExportOptions? options = await showExportOptionsDialog(
+  /// 「剧情时间」面板：设定故事里现在几点，或快速前后跳。
+  Future<void> _openStoryTimeSheet() async {
+    final DateTime current = _conversation.storyTime ?? DateTime.now();
+    await showModalBottomSheet<void>(
       context: context,
-      accentColor: _accent,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (BuildContext sheetContext) => StoryTimeSheet(
+        initial: current,
+        onApply: (DateTime next) async {
+          _conversation = _conversation.copyWith(storyTime: next);
+          await widget.controller.upsertConversation(_conversation);
+        },
+      ),
     );
-    if (options == null || !mounted) {
-      return;
-    }
-    final ExportImportResult<ConversationExportResult> result = await widget
-        .controller
-        .exportConversationsById(
-          <String>[_conversation.id],
-          includeCharacterCards: options.includeCharacterCards,
-          format: options.format,
-        );
-    if (!mounted) {
-      return;
-    }
-    if (!result.success || result.data == null) {
-      showSnack(context, result.message ?? '导出失败');
-      return;
-    }
-    await handleExportResult(context, result.data!);
+    if (mounted) setState(() {});
+  }
+  /// 记忆钉管理：这些事实每轮都会附在系统提示末尾。
+  Future<void> _openPinsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
+        ),
+        child: PinsSheet(
+          initial: _conversation.pins,
+          onChange: (List<String> next) async {
+            _conversation = _conversation.copyWith(pins: next);
+            await widget.controller.upsertConversation(_conversation);
+            if (mounted) setState(() {});
+          },
+        ),
+      ),
+    );
   }
 
   ImageProvider? _avatarForTa(TA ta) {
@@ -1030,6 +1072,18 @@ class _ChatConversationViewState extends State<ChatConversationView>
     return ta == null ? null : _avatarForTa(ta);
   }
 
+
+  /// 顶栏副标题：世界名 · 剧情时间（没设过剧情时间就用真实时间）。
+  String _appBarSubtitle() {
+    final List<String> parts = <String>[];
+    final String world = (_world?.name ?? '').trim();
+    if (world.isNotEmpty) parts.add(world);
+    final DateTime t = _conversation.storyTime ?? DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    parts.add('${two(t.hour)}:${two(t.minute)}');
+    return parts.join(' · ');
+  }
+
   Widget _buildSpeakerBar(
     Color primaryContainer,
     Color surfaceContainerHighest,
@@ -1042,16 +1096,13 @@ class _ChatConversationViewState extends State<ChatConversationView>
     if (tas.isEmpty) {
       return const SizedBox.shrink();
     }
-    return Container(
+    // 群聊发言条：和输入栏同一套玻璃语言，别再是平面色块。
+    return LiquidGlass(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      decoration: BoxDecoration(
-        color: surfaceContainerHighest,
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-      ),
+      borderRadius: BorderRadius.zero,
+      tint: Theme.of(context).colorScheme.primary,
+      intensity: 0.9,
+      fill: surfaceContainerHighest.withValues(alpha: 0.88),
       child: Row(
         children: <Widget>[
           const FitText('发言控制'),
@@ -1174,8 +1225,8 @@ class _ChatConversationViewState extends State<ChatConversationView>
     final Color assistantBubble = Color.lerp(
       AppSurfaces.canvasDark,
       const Color(0xFFFFFFFF),
-      0.075,
-    )!.withValues(alpha: 0.88 * bubbleOpacity);
+      0.055,
+    )!.withValues(alpha: 0.58 * bubbleOpacity);
     // 半屏聊天：聊天记录只显示在页面下半部分，上半部分留空查看背景。
     final bool halfScreenChat = widget.controller.settings.halfScreenChat;
     final bool dynamicHalfScreen =
@@ -1185,12 +1236,19 @@ class _ChatConversationViewState extends State<ChatConversationView>
         halfScreenChat && (!dynamicHalfScreen || !_dynamicIsFullScreen);
 
     final bool useLandscape = screenSize.width >= screenSize.height;
-    final String? bgPath = useLandscape
-        ? ta?.images['landscape']
-        : ta?.images['portrait'];
+    // 图源：聊天页永远是「这张卡自己的立绘」（横屏 landscape / 竖屏 portrait）。
+    // 设置里的应用背景图只给其他页面当画布 —— 它由 AppBackdrop 铺在最底层，
+    // 不进聊天页来盖掉角色卡。只有这张卡一张立绘都没有时，才拿它兜底，
+    // 免得聊天页空着。
+    final String? taBgRef =
+        useLandscape ? ta?.images['landscape'] : ta?.images['portrait'];
+    final bool hasTaBg = taBgRef != null && taBgRef.isNotEmpty;
+    final String customBgRef = widget.controller.settings.chatBackgroundRef;
+    final bool useCustomBg = !hasTaBg && customBgRef.isNotEmpty;
+    final String? bgPath = hasTaBg ? taBgRef : (useCustomBg ? customBgRef : null);
     final bool useImageBg =
         _conversation.backgroundMode == 'image' &&
-        ((_isGroup) || (bgPath != null && bgPath.isNotEmpty));
+        (hasTaBg || useCustomBg || (_isGroup));
     final String searchQuery = _searchController.text.trim();
     final List<int> searchMatches = _searching && searchQuery.isNotEmpty
         ? _computeSearchMatches(searchQuery)
@@ -1203,10 +1261,14 @@ class _ChatConversationViewState extends State<ChatConversationView>
     // 悬浮按钮、底部弹层)都跟着让位,不会被侧栏压住。
     return Stack(
       children: <Widget>[
-        Positioned.fill(child: ColoredBox(color: colorScheme.surface)),
+        // 应用背景（MaterialApp.builder 里的 AppBackdrop）已经垫在最底下，这里
+        // 只压暗一点保证正文对比度；压成全不透明就等于把背景图挡住了。
+        Positioned.fill(
+          child: ColoredBox(color: colorScheme.surface.withValues(alpha: 0.42)),
+        ),
         if (useImageBg)
           Positioned.fill(
-            child: _isGroup
+            child: (_isGroup && !hasTaBg && !useCustomBg)
                 ? _buildGroupBackground(useLandscape)
                 : (() {
                     final String bg = bgPath!;
@@ -1272,6 +1334,14 @@ class _ChatConversationViewState extends State<ChatConversationView>
         Positioned.fill(
           left: widget.contentLeftInset,
           child: Scaffold(
+            key: _settingsDrawerKey,
+            // 右侧「角色速调」：改人设、换音色、切思考，都不离开这段对话。
+            // 禁用边缘拖拽 —— 聊天区已经有左右滑动切角色，再加边缘手势会抢。
+            endDrawerEnableOpenDragGesture: false,
+            endDrawer: ChatSettingsDrawer(
+              controller: widget.controller,
+              conversationId: _conversation.id,
+            ),
             backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: isExtendBehind,
       appBar: PreferredSize(
@@ -1285,6 +1355,7 @@ class _ChatConversationViewState extends State<ChatConversationView>
               ? const SizedBox.shrink()
               : ChatAppBar(
                   transparentBackground: isExtendBehind,
+                  subtitle: _appBarSubtitle(),
                   searching: _searching,
                   searchController: _searchController,
                   searchMatchIndex: _searchMatchIndex,
@@ -1293,6 +1364,8 @@ class _ChatConversationViewState extends State<ChatConversationView>
                   onNavigateMatch: _navigateMatch,
                   onToggleSearch: _toggleSearch,
                   onScrollToBottom: _scrollToBottom,
+                  onOpenSettings: () =>
+                      _settingsDrawerKey.currentState?.openEndDrawer(),
                   onToggleBackground: _toggleBackground,
                   onToggleBgm: _toggleBgm,
                   bgmEnabled: _bgmEnabled,
@@ -1306,10 +1379,16 @@ class _ChatConversationViewState extends State<ChatConversationView>
                   showTokenCounts: _showTokenCounts,
                   onRangeSummary: _summarizeRecentRange,
                   onForceSummary: _forceSummaryPrompt,
+      onCompactContext: () => compactContextNow(),
                   onToggleTokens: () =>
                       setState(() => _showTokenCounts = !_showTokenCounts),
                   onManageSnapshots: _manageSnapshots,
                   onExport: _exportCurrentConversation,
+                  onExportMarkdown: _exportCurrentConversationMarkdown,
+                  onExportEpub: _exportCurrentConversationEpub,
+                  onOpenStoryTime: _openStoryTimeSheet,
+                  onIntroduceEvent: _introduceEvent,
+                  onOpenPins: _openPinsSheet,
                   backgroundMode: _conversation.backgroundMode,
                   ta: ta,
                   titleOverride: _isGroup
@@ -1331,6 +1410,9 @@ class _ChatConversationViewState extends State<ChatConversationView>
         },
         child: Stack(
           children: <Widget>[
+            TutorialFirstRun(
+              topic: widget.isGroup ? TutorialService.group : TutorialService.chat,
+            ),
             SafeArea(
               top: isExtendBehind && !_immersiveUiHidden,
               bottom: false,
@@ -1543,6 +1625,7 @@ class _ChatConversationViewState extends State<ChatConversationView>
                                         .showMessageContinue,
                                     avatarForMessage: _avatarForSpeakerTa,
                                     onRetryMessage: _retryLastAssistant,
+                                    onCycleVariant: _cycleVariant,
                                     onCopyMessage: (String text) {
                                       Clipboard.setData(
                                         ClipboardData(text: text),
@@ -1617,11 +1700,13 @@ class _ChatConversationViewState extends State<ChatConversationView>
                               inspirationInProgress: _inspirationInProgress,
                               onSend: _send,
                               onStopGeneration: requestStopGeneration,
-                              onStartInspiration: _startInspiration,
+                              onPickImage: _pickAndSendImage,
+              onStartInspiration: _startInspiration,
                               quickReplies:
                                   widget.controller.settings.quickReplies,
                               onQuickReply: _handleQuickReply,
                               halfScreen: isExtendBehind,
+                              groupMembers: _isGroup ? _memberTas : const <TA>[],
                             ),
                           ),
                         ],

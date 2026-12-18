@@ -23,6 +23,12 @@ class DrawerCover extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
+        // 封面本身是「深色星野」，但亮色主题下要反过来：
+        // 底色取浅画布、星点与 LOGO 取深墨色，否则整块糊成一片白。
+        final bool dark = Theme.of(context).brightness == Brightness.dark;
+        final Color base =
+            dark ? AppSurfaces.canvasDark : AppSurfaces.canvasLight;
+        final Color onBase = dark ? Colors.white : AppSurfaces.canvasDark;
         final double width =
             constraints.maxWidth.isFinite ? constraints.maxWidth : 320;
         final bool compact = width < 330;
@@ -41,17 +47,9 @@ class DrawerCover extends StatelessWidget {
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: <Color>[
-                          Color.lerp(
-                            AppSurfaces.canvasDark,
-                            Colors.white,
-                            0.055,
-                          )!,
-                          AppSurfaces.canvasDark,
-                          Color.lerp(
-                            AppSurfaces.canvasDark,
-                            Colors.black,
-                            0.30,
-                          )!,
+                          Color.lerp(base, onBase, 0.055)!,
+                          base,
+                          Color.lerp(base, Colors.black, dark ? 0.30 : 0.10)!,
                         ],
                         stops: const <double>[0, 0.58, 1],
                       ),
@@ -60,7 +58,7 @@ class DrawerCover extends StatelessWidget {
                 ),
                 // 2. 星野（确定性随机，静止不重建）。
                 Positioned.fill(
-                  child: CustomPaint(painter: const _StarfieldPainter()),
+                  child: CustomPaint(painter: _StarfieldPainter(color: onBase)),
                 ),
                 // 3. 光晕：压在 LOGO 后面，颜色跟随强调色。
                 Positioned(
@@ -94,7 +92,7 @@ class DrawerCover extends StatelessWidget {
                     child: SizedBox(
                       width: logo,
                       height: logo,
-                      child: CustomPaint(painter: const _GlowLogoPainter()),
+                      child: CustomPaint(painter: _GlowLogoPainter(color: onBase)),
                     ),
                   ),
                 ),
@@ -116,8 +114,8 @@ class DrawerCover extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.50),
-                            fontSize: 9.5,
+                            color: onBase.withValues(alpha: 0.50),
+                            fontSize: AppFontSize.tiny,
                             letterSpacing: 1.9,
                             fontWeight: FontWeight.w500,
                           ),
@@ -128,9 +126,9 @@ class DrawerCover extends StatelessWidget {
                         'ULTRA',
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
-                          fontSize: 9.5,
+                          fontSize: AppFontSize.tiny,
                           letterSpacing: 4.2,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: AppWeight.medium,
                         ),
                       ),
                       SizedBox(height: compact ? 14 : 18),
@@ -138,11 +136,12 @@ class DrawerCover extends StatelessWidget {
                         '与汝共奏',
                         maxLines: 1,
                         style: TextStyle(
-                          color: AppSurfaces.inkPrimary,
+                          color: dark
+                              ? AppSurfaces.inkPrimary
+                              : AppSurfaces.canvasDark,
                           fontSize: compact ? 25 : 29,
-                          height: 1.05,
                           letterSpacing: compact ? 5 : 7,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: AppWeight.medium,
                         ),
                       ),
                     ],
@@ -162,7 +161,7 @@ class DrawerCover extends StatelessWidget {
                           end: Alignment.bottomCenter,
                           colors: <Color>[
                             Colors.transparent,
-                            AppSurfaces.canvasDark.withValues(alpha: 0.85),
+                            base.withValues(alpha: 0.85),
                           ],
                         ),
                       ),
@@ -180,7 +179,9 @@ class DrawerCover extends StatelessWidget {
 
 /// 星点：两层不同大小的点，确定性种子，绘制一次即可。
 class _StarfieldPainter extends CustomPainter {
-  const _StarfieldPainter();
+  const _StarfieldPainter({this.color = Colors.white});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -215,33 +216,35 @@ class _StarfieldPainter extends CustomPainter {
         Offset(x, y),
         radius,
         Paint()
-          ..color = Colors.white.withValues(alpha: alpha)
+          ..color = color.withValues(alpha: alpha)
           ..isAntiAlias = true,
       );
     }
   }
 
   @override
-  bool shouldRepaint(_StarfieldPainter oldDelegate) => false;
+  bool shouldRepaint(_StarfieldPainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// LOGO + 外发光。发光用同一路径画两遍：先模糊放大，再描清晰。
 class _GlowLogoPainter extends CustomPainter {
-  const _GlowLogoPainter();
+  const _GlowLogoPainter({this.color = Colors.white});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final LogoPainter glow = LogoPainter(
       drawProgress: 1,
       fillProgress: 1,
-      color: Colors.white,
+      color: color,
     );
 
     canvas.saveLayer(
       Rect.fromLTWH(0, 0, size.width, size.height),
       Paint()
         ..imageFilter = ui.ImageFilter.blur(sigmaX: 9, sigmaY: 9)
-        ..color = Colors.white.withValues(alpha: 0.55)
+        ..color = color.withValues(alpha: 0.55)
         ..blendMode = BlendMode.plus,
     );
     glow.paint(canvas, size);
@@ -251,5 +254,5 @@ class _GlowLogoPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlowLogoPainter oldDelegate) => false;
+  bool shouldRepaint(_GlowLogoPainter oldDelegate) => oldDelegate.color != color;
 }

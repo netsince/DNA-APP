@@ -6,8 +6,9 @@ import '../theme/tokens.dart';
 import '../utils/platform_capabilities.dart';
 import '../widgets/app_section.dart';
 import 'settings/advanced_settings_page.dart';
-import 'settings/ai_service_settings_page.dart';
+import 'settings/ai_setup_page.dart';
 import 'settings/appearance_display_page.dart';
+import 'settings/vision_settings_page.dart';
 import 'settings/conversation_advanced_page.dart';
 import 'settings/conversation_prompt_strategy_page.dart';
 import 'settings/conversation_send_page.dart';
@@ -15,8 +16,9 @@ import 'settings/conversation_summary_page.dart';
 import 'settings/data_settings_page.dart';
 import 'settings/security_settings_page.dart';
 import 'settings/tts_settings_page.dart';
-import 'settings/voice_input_settings_page.dart';
 import 'settings/about_page.dart';
+import 'settings/manual_page.dart';
+import 'settings/tutorial_page.dart';
 // 社区设置项:原样复用「岛」的子页,不重写。
 import '../island_app/server_settings_body.dart';
 import '../island_app/sponsor_body.dart';
@@ -104,11 +106,11 @@ class SettingsBody extends StatelessWidget {
                   entries: <_Entry>[
                     _Entry(
                       icon: Icons.smart_toy_outlined,
-                      title: 'AI 服务与模型',
-                      subtitle: '用哪个 AI、接口地址与密钥',
+                      title: 'AI 接入',
+                      subtitle: '模型、密钥、图片理解，一张表单填完',
                       onTap: () => _push(
                         context,
-                        AiServiceSettingsPage(controller: controller),
+                        AiSetupPage(controller: controller),
                       ),
                     ),
                   ],
@@ -170,16 +172,6 @@ class SettingsBody extends StatelessWidget {
                       onTap: () => _push(
                         context,
                         TtsSettingsPage(controller: controller),
-                      ),
-                    ),
-                    _Entry(
-                      icon: Icons.mic_none_outlined,
-                      title: '语音输入',
-                      subtitle: '用说话代替打字',
-                      enabled: PlatformCapabilities.voiceInputSupported,
-                      onTap: () => _push(
-                        context,
-                        VoiceInputSettingsPage(controller: controller),
                       ),
                     ),
                   ],
@@ -279,6 +271,18 @@ class SettingsBody extends StatelessWidget {
                   title: '关于',
                   icon: Icons.info_outline,
                   entries: <_Entry>[
+                    _Entry(
+                      icon: Icons.school_outlined,
+                      title: '新手教程',
+                      subtitle: '每个功能第一次进入时自动提示，也可在这里重看',
+                      onTap: () => _push(context, const TutorialPage()),
+                    ),
+                    _Entry(
+                      icon: Icons.menu_book_outlined,
+                      title: '使用说明',
+                      subtitle: '功能说明、语音与图片、内容尺度设置',
+                      onTap: () => _push(context, const ManualPage()),
+                    ),
                     _Entry(
                       icon: Icons.info_outline,
                       title: '版本与开源',
@@ -391,6 +395,7 @@ class _Group extends StatelessWidget {
         ),
         LiquidGlass(
           tint: cs.primary,
+          blur: 18,
           child: Column(
             children: <Widget>[
               for (int i = 0; i < entries.length; i++) ...<Widget>[
@@ -519,18 +524,26 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
   String _query = '';
 
   List<_SettingHit> get _hits {
-    final bool voice = PlatformCapabilities.voiceInputSupported;
     final bool tts = PlatformCapabilities.ttsSupported;
     final bool community = widget.controller.settings.enableCommunity;
     return <_SettingHit>[
       _SettingHit(
         group: 'AI 接入',
-        title: 'AI 服务与模型',
-        subtitle: '用哪个 AI、接口地址与密钥',
-        keywords: '模型 接口 密钥 api 服务',
+        title: 'AI 接入',
+        subtitle: '模型、密钥、图片理解，一张表单填完',
+        keywords: '模型 接口 密钥 api 服务 识图 视觉 图片 多模态 提示词',
         enabled: true,
         builder: (BuildContext c, AppController ctl) =>
-            AiServiceSettingsPage(controller: ctl),
+            AiSetupPage(controller: ctl),
+      ),
+      _SettingHit(
+        group: 'AI 接入',
+        title: '图片理解',
+        subtitle: '视觉模型与描述提示词',
+        keywords: '识图 视觉 图片 多模态 glm qwen 豆包 gemini openrouter 提示词',
+        enabled: true,
+        builder: (BuildContext c, AppController ctl) =>
+            const VisionSettingsPage(),
       ),
       _SettingHit(
         group: '对话风格',
@@ -567,15 +580,6 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
         enabled: tts,
         builder: (BuildContext c, AppController ctl) =>
             TtsSettingsPage(controller: ctl),
-      ),
-      _SettingHit(
-        group: '角色语音',
-        title: '语音输入',
-        subtitle: '用说话代替打字',
-        keywords: '麦克风 录音 转文字',
-        enabled: voice,
-        builder: (BuildContext c, AppController ctl) =>
-            VoiceInputSettingsPage(controller: ctl),
       ),
       _SettingHit(
         group: '界面与显示',
@@ -637,6 +641,22 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
             body: const SponsorBody(),
           ),
         ),
+      _SettingHit(
+        group: '关于',
+        title: '新手教程',
+        subtitle: '每个功能第一次进入时自动提示，也可在这里重看',
+        keywords: '教程 新手 引导 提示 tutorial',
+        enabled: true,
+        builder: (BuildContext c, AppController ctl) => const TutorialPage(),
+      ),
+      _SettingHit(
+        group: '关于',
+        title: '使用说明',
+        subtitle: '功能说明、语音与图片、内容尺度设置',
+        keywords: '说明 文档 手册 帮助 manual',
+        enabled: true,
+        builder: (BuildContext c, AppController ctl) => const ManualPage(),
+      ),
       _SettingHit(
         group: '关于',
         title: '版本与开源',

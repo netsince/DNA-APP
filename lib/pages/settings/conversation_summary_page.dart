@@ -27,6 +27,7 @@ class _ConversationSummaryPageState extends State<ConversationSummaryPage> {
   late final TextEditingController _tokenCtrl;
   late final TextEditingController _loreBudgetCtrl;
   late bool _autoSummary;
+  late bool _autoCompact;
   late int _turns;
   late int _words;
   late int _ctxMessages;
@@ -36,6 +37,7 @@ class _ConversationSummaryPageState extends State<ConversationSummaryPage> {
     super.initState();
     final s = widget.controller.settings;
     _autoSummary = s.autoSummaryPrompt;
+    _autoCompact = s.autoCompactContext;
     _turns = s.summaryTurnInterval;
     _words = s.summaryWordThreshold;
     _ctxMessages = s.maxContextMessages;
@@ -75,6 +77,16 @@ class _ConversationSummaryPageState extends State<ConversationSummaryPage> {
                     autoSummaryPrompt: v,
                     summaryTurnInterval: _turns,
                   );
+                },
+              ),
+              SettingSwitch(
+                title: '超出预算时自动压缩成摘要',
+                subtitle: '装不下时把最早那批续写进摘要',
+                description: '关掉只留最近窗口',
+                value: _autoCompact,
+                onChanged: (bool v) {
+                  setState(() => _autoCompact = v);
+                  widget.controller.saveAutoCompactContext(v);
                 },
               ),
               CollapsibleNumberSetting(

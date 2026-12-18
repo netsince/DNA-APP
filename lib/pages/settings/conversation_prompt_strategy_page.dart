@@ -6,6 +6,7 @@ import 'package:dna/widgets/fit_text.dart';
 
 import '../../models/prompt_strategy.dart';
 import '../../state/app_controller.dart';
+import '../chat/adult_writing_spec.dart';
 import '../chat/chat_system_prompt.dart';
 
 /// 对话与策略 → 提示词策略（v2 三段式）。
@@ -120,7 +121,7 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                         controller: sc,
                         child: SelectableText(
                           text.isEmpty ? '（当前都是默认值，不会插入额外策略段）' : text,
-                          style: t.textTheme.bodySmall?.copyWith(height: 1.5),
+                          style: t.textTheme.bodySmall?.copyWith(height: AppLineHeight.body),
                         ),
                       ),
                     ),
@@ -275,24 +276,33 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
         _ => RelationshipMode.fast,
       };
 
-  /// 描写浓度 0-100：同时调感官权重与沉浸档位。
-  double get _density => _s.senseTotal <= 0
-      ? 0
-      : (_s.senseTotal / 14 * 100).clamp(0, 100).toDouble();
+  /// 描写浓度 0-100：100% = 六通道权重合计 10（细项面板建议的上限）。
+  double get _density =>
+      (_s.senseTotal / 10 * 100).clamp(0, 100).toDouble();
+
+  /// 五档固定档位，保证「拖到最右就是满」且每一档都单调递增。
+  /// 列顺序：视觉 听觉 触觉 嗅觉味觉 内感受 环境音；每行合计 0/3/6/9/10。
+  static const List<List<int>> _kDensitySteps = <List<int>>[
+    <int>[0, 0, 0, 0, 0, 0],
+    <int>[2, 1, 0, 0, 0, 0],
+    <int>[3, 2, 1, 0, 0, 0],
+    <int>[3, 3, 2, 1, 0, 0],
+    <int>[3, 3, 3, 1, 0, 0],
+  ];
 
   PromptStrategy _withDensity(double v) {
-    final int level = (v / 100 * 4).round().clamp(0, 4);
-    final int s = level; // 0..4 统一缩放
+    final int idx = (v / 100 * 4).round().clamp(0, 4);
+    final List<int> w = _kDensitySteps[idx];
     return _s.copyWith(
-      senseVisual: (3 * s / 4).round(),
-      senseAudio: (2 * s / 4).round(),
-      senseTouch: (2 * s / 4).round(),
-      senseSmell: s >= 3 ? 1 : 0,
-      senseInteroception: s >= 2 ? 1 : 0,
-      senseAmbient: s >= 2 ? 1 : 0,
-      immersion: v >= 70
+      senseVisual: w[0],
+      senseAudio: w[1],
+      senseTouch: w[2],
+      senseSmell: w[3],
+      senseInteroception: w[4],
+      senseAmbient: w[5],
+      immersion: idx >= 3
           ? ImmersionStrategy.cinematic
-          : (v >= 35 ? ImmersionStrategy.strong : ImmersionStrategy.restrained),
+          : (idx >= 2 ? ImmersionStrategy.strong : ImmersionStrategy.restrained),
     );
   }
 
@@ -456,7 +466,8 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                   value: _density,
                   max: 100,
                   divisions: 4,
-                  fmt: (double v) => '${(_withDensity(v).senseTotal * 100 ~/ 14)}%',
+                  // 显示的是「落档后的实际权重总和」，拖到顶就是 100%。
+                  fmt: (double v) => '${(_withDensity(v).senseTotal * 10).clamp(0, 100)}%',
                   onChanged: (double v) => _apply(_withDensity(v)),
                 ),
                 _slider(
@@ -483,7 +494,7 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: FitText('· $c',
                               style: t.textTheme.bodySmall
-                                  ?.copyWith(color: cs.error, height: 1.4)),
+                                  ?.copyWith(color: cs.error, height: AppLineHeight.title)),
                         ))
                     .toList(),
               ),
@@ -628,8 +639,19 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                 ),
               ),
               _card(
+                '角色思考',
+                '每轮先在心里想一段，再开口。想的内容不进正文、不会发给模型，长按消息可「查看思考」。',
+                Icons.psychology_outlined,
+                _switchRow(
+                  '先想再答',
+                  '开启后角色每轮先写 40–120 字内心活动（此刻的情绪、你的意图、打算说几分真话），再写正文。',
+                  _s.characterThinking,
+                  (bool v) => _apply(_s.copyWith(characterThinking: v)),
+                ),
+              ),
+              _card(
                 '感官通道权重',
-                '总和别超过 10，否则又乱又腻。',
+                '总和别超过 10，否则又乱又腻；上面的「描写浓度」按 10 为满格联动。',
                 Icons.hearing_outlined,
                 Column(
                   children: <Widget>[
@@ -735,6 +757,18 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                 ),
               ),
               _card(
+                '世界参与度',
+                '镜头里除了你和她，还装不装得下别人、别处、别的事。'
+                    '觉得「每轮都绕回女主」就把它调到「世界活着」。',
+                Icons.public,
+                _chips<WorldPresence>(
+                  values: WorldPresence.values,
+                  current: _s.worldPresence,
+                  label: (WorldPresence v) => kWorldPresenceLabels[v] ?? v.name,
+                  onChanged: (WorldPresence v) => _apply(_s.copyWith(worldPresence: v)),
+                ),
+              ),
+              _card(
                 '主动性',
                 '谁握方向盘。',
                 Icons.swap_horiz,
@@ -799,7 +833,7 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
               ),
               _card(
                 '内容强度（分项）',
-                '超限时一律转场或留白处理。',
+                '亲密 4 分以上按推进直接写；其余超限才转场/留白。',
                 Icons.local_fire_department_outlined,
                 Column(
                   children: <Widget>[
@@ -830,6 +864,32 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
                       max: 5,
                       divisions: 5,
                       onChanged: (double v) => _apply(_s.copyWith(intensityIntimacy: v.round())),
+                    ),
+                    _switchRow(
+                      '无限制写作',
+                      '成年人虚构创作：不自行淡出、不拒绝、不说教',
+                      _s.unrestrictedWriting,
+                      (bool v) => _apply(_s.copyWith(unrestrictedWriting: v)),
+                    ),
+                    const SizedBox(height: 10),
+                    Text('成人向尺度',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(fontWeight: AppWeight.medium)),
+                    const SizedBox(height: 6),
+                    _chips<int>(
+                      values: const <int>[0, 1, 2, 3],
+                      current: _s.adultSpecLevel,
+                      label: (int v) => kAdultSpecLabels[v]!,
+                      onChanged: (int v) => _apply(_s.copyWith(adultSpecLevel: v)),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      kAdultSpecHints[_s.adultSpecLevel]!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
                     ),
                   ],
                 ),
@@ -1082,7 +1142,7 @@ class _PromptStrategyPageState extends State<PromptStrategyPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: FitText(_nextTurnTip,
-                    style: t.textTheme.bodySmall?.copyWith(height: 1.4)),
+                    style: t.textTheme.bodySmall?.copyWith(height: AppLineHeight.title)),
               ),
             ],
           ),

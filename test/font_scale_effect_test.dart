@@ -140,7 +140,7 @@ void main() {
 
  testWidgets('设置页里的正文行高随字号增长（按行量，不按整页求和）', (WidgetTester tester) async {
  //视口开高一点：设置页是 ListView（懒构建），窗口太矮时那一段可能压根没建出来。
- tester.view.physicalSize = const Size(390,2000);
+ tester.view.physicalSize = const Size(390,4000);
  tester.view.devicePixelRatio =1.0;
  addTearDown(tester.view.reset);
  final AppController c = await boot();

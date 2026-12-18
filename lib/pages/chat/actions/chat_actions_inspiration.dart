@@ -1,6 +1,7 @@
 part of '../../chat_page.dart';
 
-mixin ChatActionsInspiration on ChatStateMixin {
+/// 依赖 [ChatActionsSend]：选中灵感后直接调用 `_send()` 发出去。
+mixin ChatActionsInspiration on ChatStateMixin, ChatActionsSend {
   List<Map<String, String>> _buildInspirationPayload(String topic);
 
   Future<void> _startInspiration() async {
@@ -244,8 +245,10 @@ mixin ChatActionsInspiration on ChatStateMixin {
                                       TextPosition(offset: picked.length),
                                     );
                                     Navigator.of(sheetContext).pop();
+                                    // 选中即发出：灵感是「用户要说的话」，不再回填输入框等二次确认。
+                                    unawaited(_send());
                                   },
-                            child: const FitText('使用'),
+                            child: const FitText('发送'),
                           ),
                         ),
                       ],

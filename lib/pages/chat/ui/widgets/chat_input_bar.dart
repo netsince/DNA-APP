@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
-import 'package:dna/widgets/liquid_glass.dart';
+import 'package:dna/widgets/shader_glass.dart';
+import 'package:dna/services/feature_flags.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../models/quick_reply.dart';
+import '../../../../models/ta.dart';
 import '../../../../services/speech_to_text_service.dart';
 import '../../../../state/app_controller.dart';
 import '../../../../utils/platform_capabilities.dart';
@@ -23,11 +25,13 @@ class ChatInputBar extends StatefulWidget {
     required this.inspirationInProgress,
     required this.onSend,
     required this.onStartInspiration,
+    this.onPickImage,
     this.quickReplies = const <QuickReply>[],
     this.onQuickReply,
     this.onTap,
     this.onStopGeneration,
     this.halfScreen = false,
+    this.groupMembers = const <TA>[],
   });
 
   final AppController controller;
@@ -42,6 +46,9 @@ class ChatInputBar extends StatefulWidget {
   final VoidCallback? onStopGeneration;
   final Future<void> Function() onStartInspiration;
 
+  /// 选图并发送（为空时不显示图片按钮）。
+  final Future<void> Function()? onPickImage;
+
   /// 快速回复按钮列表（显示在输入栏上方）。
   final List<QuickReply> quickReplies;
 
@@ -49,6 +56,9 @@ class ChatInputBar extends StatefulWidget {
   final ValueChanged<QuickReply>? onQuickReply;
   final VoidCallback? onTap;
   final bool halfScreen;
+
+  /// 群聊成员：非空时显示 @ 按钮，选谁就 @ 谁（发送后只有被叫到的人回）。
+  final List<TA> groupMembers;
 
   @override
   State<ChatInputBar> createState() => _ChatInputBarState();
@@ -145,6 +155,10 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   /// 当前选中的模型是否已下载就绪。
   bool get _voiceReady {
+    // Android 用系统语音识别，不需要下载模型。
+    if (PlatformCapabilities.voiceInputSupported) {
+      return widget.controller.settings.voiceInputEnabled;
+    }
     final String? p = widget.controller.settings.sherpaModelPath;
     return widget.controller.settings.sherpaModelReady &&
         p != null &&
@@ -358,7 +372,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     }
     // 预热识别器：进入语音模式时即开始构建，按下长按/点击时 start() 几乎无延迟。
     // 失败忽略：真正按下时 _startListening 会再次初始化并提示错误。
-    final String p = widget.controller.settings.sherpaModelPath!;
+    final String p = widget.controller.settings.sherpaModelPath ?? '';
     SpeechToTextService.instance.ensureInitialized(p).catchError((Object _) {});
   }
 
@@ -385,7 +399,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     _starting = true;
     try {
       final String? p = widget.controller.settings.sherpaModelPath;
-      await SpeechToTextService.instance.ensureInitialized(p!);
+      await SpeechToTextService.instance.ensureInitialized(p ?? '');
       final bool ok = await SpeechToTextService.instance.start();
       if (!ok) {
         if (mounted) {
@@ -879,12 +893,19 @@ class _ChatInputBarState extends State<ChatInputBar> {
 
   /// 胶囊样式（默认）：输入框与所有按钮装在同一个圆角容器里（悬浮输入岛）。
   Widget _buildCapsuleBar(ColorScheme cs) {
-    return LiquidGlass(
+    return ShaderGlass(
       padding: const EdgeInsets.fromLTRB(12, 3, 6, 3),
       borderRadius: BorderRadius.circular(999),
       tint: cs.primary,
+      tintAlpha: 0.05,
+      bevel: 10,
+      amount: 7,
+      dispersion: 0.55,
+      specular: 0.85,
+      // 通透版：实心感交给 shader 的边缘光，填充降到 55%（半屏 42%），
+      // 让背后的光斑能透进输入岛，玻璃才有「薄」的感觉。
       fill: cs.surfaceContainerHigh.withValues(
-        alpha: widget.halfScreen ? 0.72 : 0.95,
+        alpha: widget.halfScreen ? 0.20 : 0.30,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -933,6 +954,32 @@ class _ChatInputBarState extends State<ChatInputBar> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        // 群聊 @ 指定成员发言
+        if (widget.groupMembers.isNotEmpty) ...<Widget>[
+          IconButton(
+            tooltip: '指定谁发言',
+            color: cs.onSurfaceVariant,
+            onPressed: _showMentionPicker,
+            icon: const Text(
+              '@',
+              style: TextStyle(
+                fontSize: AppFontSize.subtitle,
+                fontWeight: AppWeight.medium,
+              ),
+            ),
+          ),
+          gap,
+        ],
+        // 发图片
+        if (widget.onPickImage != null) ...<Widget>[
+          IconButton(
+            tooltip: '发图片',
+            color: cs.onSurfaceVariant,
+            onPressed: widget.onPickImage,
+            icon: const Icon(Icons.image_outlined),
+          ),
+          gap,
+        ],
         // 添加括号按钮
         if (widget.controller.settings.showParenButton) ...<Widget>[
           _buildParenButton(cs),
@@ -947,8 +994,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
             _buildClassicSendOrStopButton(cs),
           gap,
         ] else if (!_hasInput) ...<Widget>[
-          // 语音输入按钮
-          if (widget.controller.settings.voiceInputEnabled) ...<Widget>[
+          // 语音输入按钮（默认隐藏：见 services/feature_flags.dart）
+          if (kVoiceInputEntryEnabled &&
+              widget.controller.settings.voiceInputEnabled) ...<Widget>[
             _buildMic(),
             gap,
           ],
@@ -1054,6 +1102,46 @@ class _ChatInputBarState extends State<ChatInputBar> {
         ),
       ),
     );
+  }
+
+  /// 群聊 @ 成员：选一个就插到光标处，发送后只有被 @ 的人回复。
+  Future<void> _showMentionPicker() async {
+    final TA? picked = await showModalBottomSheet<TA>(
+      context: context,
+      builder: (BuildContext ctx) {
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: <Widget>[
+              const ListTile(dense: true, title: FitText('叫谁回你')),
+              for (final TA t in widget.groupMembers)
+                ListTile(
+                  dense: true,
+                  title: FitText(t.name),
+                  onTap: () => Navigator.of(ctx).pop(t),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked == null) {
+      return;
+    }
+    final TextEditingController c = widget.inputController;
+    final String text = c.text;
+    final TextSelection sel = c.selection;
+    final int start = sel.isValid ? sel.start : text.length;
+    final int end = sel.isValid ? sel.end : text.length;
+    final String prefix =
+        start > 0 && text[start - 1] != ' ' ? ' ' : '';
+    final String insert = '$prefix@${picked.name} ';
+    final String next = text.replaceRange(start, end, insert);
+    c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + insert.length),
+    );
+    widget.inputFocusNode.requestFocus();
   }
 
   /// 发送入口:若刚点过停止(同一手势内按钮被重建为发送键)则忽略本次,

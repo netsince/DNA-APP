@@ -6,7 +6,8 @@ mixin ChatActionsSend on ChatStateMixin {
     required String assistantId,
     required ConversationMessage assistantMessage,
   });
-  Future<void> _maybePromptSummary();
+  /// 一轮回复之后的收尾：按间隔提示摘要 + 超预算时自动压缩上下文。
+  Future<void> _afterTurnHousekeeping();
   Future<void> _showRetryPicker(int index);
 
   Future<void> _setActiveTa(String taId) async {
@@ -123,7 +124,15 @@ mixin ChatActionsSend on ChatStateMixin {
   /// 生成当前对话的 Lorebook 尾部 system 文本（空串表示无激活词条）。
   /// 缓存友好：词条作为独立 system 消息追加在历史之后，不污染前缀。
   String _loreTextFor(List<ConversationMessage> messages) {
-    final List<WorldEntry> entries = _activeLoreEntries(messages);
+    // 常驻词条（势力 / 地理 / 时代）不靠关键词，永远排在前面。
+    final List<WorldEntry> always = (_world?.entries ?? <WorldEntry>[])
+        .where((WorldEntry e) => e.alwaysOn && e.description.trim().isNotEmpty)
+        .toList();
+    final List<WorldEntry> matched = _activeLoreEntries(messages);
+    final List<WorldEntry> entries = <WorldEntry>[
+      ...always,
+      ...matched.where((WorldEntry e) => !always.any((WorldEntry a) => a.id == e.id)),
+    ];
     if (entries.isEmpty) {
       return '';
     }
@@ -188,7 +197,16 @@ mixin ChatActionsSend on ChatStateMixin {
       ..._conversation.messages,
       userMessage,
     ];
-    _conversation = _conversation.copyWith(messages: updated);
+    // 剧情时间：每说一轮，故事里也往前走一点（按字数估算，1~30 分钟）。
+    DateTime? advanced = _conversation.storyTime;
+    if (advanced != null) {
+      final int minutes = (1 + text.length ~/ 40).clamp(1, 30);
+      advanced = advanced.add(Duration(minutes: minutes));
+    }
+    _conversation = _conversation.copyWith(
+      messages: updated,
+      storyTime: advanced,
+    );
     if (_isGroup) {
       await widget.controller.upsertGroupConversation(_conversation);
     } else {
@@ -200,6 +218,14 @@ mixin ChatActionsSend on ChatStateMixin {
     setState(() {});
     _scrollToBottom();
     if (_isGroup) {
+      // 群聊：@ 到谁就让谁回；没 @ 到人就维持原样（用户点成员条触发）。
+      final List<TA> mentioned = _mentionedTas(text);
+      for (final TA target in mentioned) {
+        if (!mounted || _sending) {
+          break;
+        }
+        await _triggerTaReply(target);
+      }
       return;
     }
     if (ta == null) {
@@ -256,6 +282,7 @@ mixin ChatActionsSend on ChatStateMixin {
       authorNote: _effectiveAuthorNote(ta),
       authorNoteInterval: _effectiveAuthorNoteInterval(ta),
       loreText: _loreTextFor(slice.messages),
+      memoryText: MemoryService.instance.promptTextFor(ta.id),
     );
     final bool streamed = await _streamAssistantResponse(
       payload: payload,
@@ -266,7 +293,7 @@ mixin ChatActionsSend on ChatStateMixin {
       return;
     }
     setState(() => _sending = false);
-    await _maybePromptSummary();
+    await _afterTurnHousekeeping();
   }
 
   // ignore: unused_element
@@ -277,10 +304,10 @@ mixin ChatActionsSend on ChatStateMixin {
     final int lastAssistantIndex = _conversation.messages.lastIndexWhere(
       (ConversationMessage m) => m.kind == 'message' && m.role == 'assistant',
     );
-    if (lastAssistantIndex == -1) {
-      return;
-    }
-    final TA? ta = _taForMessage(_conversation.messages[lastAssistantIndex]);
+    // 还没有任何 AI 发言时（比如第一条就是用户发的图），回退到当前角色。
+    final TA? ta = lastAssistantIndex == -1
+        ? _ta
+        : _taForMessage(_conversation.messages[lastAssistantIndex]);
     if (ta == null) {
       return;
     }
@@ -358,6 +385,10 @@ mixin ChatActionsSend on ChatStateMixin {
     if (lore != null) {
       payload.add(lore);
     }
+    final String memory = MemoryService.instance.promptTextFor(ta.id);
+    if (memory.isNotEmpty) {
+      payload.add(<String, String>{'role': 'system', 'content': memory});
+    }
     // 动态尾部：作者注释 Author's Note（固定位置，不深度注入）。
     final String? authorNote = _effectiveAuthorNote(ta);
     if (authorNote != null &&
@@ -378,7 +409,7 @@ mixin ChatActionsSend on ChatStateMixin {
       return;
     }
     setState(() => _sending = false);
-    await _maybePromptSummary();
+    await _afterTurnHousekeeping();
   }
 
   // ignore: unused_element
@@ -455,6 +486,7 @@ mixin ChatActionsSend on ChatStateMixin {
       authorNote: _effectiveAuthorNote(ta),
       authorNoteInterval: _effectiveAuthorNoteInterval(ta),
       loreText: _loreTextFor(slice.messages),
+      memoryText: MemoryService.instance.promptTextFor(ta.id),
     );
     // 群聊输出防线:剥掉模型自带「自己名字：」前缀(全/半角冒号),
     // 避免候选文本入库后与历史前缀叠成「名字：名字：」。
@@ -519,6 +551,29 @@ mixin ChatActionsSend on ChatStateMixin {
     return results;
   }
 
+  /// 群聊里 @ 到的成员（@名字，或 @全部 / @全体 / @所有人）。
+  List<TA> _mentionedTas(String text) {
+    final List<TA> members = _memberTas;
+    if (members.isEmpty || !text.contains('@')) {
+      return <TA>[];
+    }
+    if (text.contains('@全部') ||
+        text.contains('@全体') ||
+        text.contains('@所有人')) {
+      return members;
+    }
+    final List<TA> hits = <TA>[];
+    for (final TA t in members) {
+      final String n = t.name.trim();
+      if (n.isNotEmpty &&
+          text.contains('@$n') &&
+          !hits.any((TA x) => x.id == t.id)) {
+        hits.add(t);
+      }
+    }
+    return hits;
+  }
+
   Future<void> _triggerTaReply(TA ta) async {
     if (_sending) {
       return;
@@ -575,6 +630,7 @@ mixin ChatActionsSend on ChatStateMixin {
       authorNote: _effectiveAuthorNote(ta),
       authorNoteInterval: _effectiveAuthorNoteInterval(ta),
       loreText: _loreTextFor(slice.messages),
+      memoryText: MemoryService.instance.promptTextFor(ta.id),
     );
     final bool streamed = await _streamAssistantResponse(
       payload: payload,
@@ -585,6 +641,6 @@ mixin ChatActionsSend on ChatStateMixin {
       return;
     }
     setState(() => _sending = false);
-    await _maybePromptSummary();
+    await _afterTurnHousekeeping();
   }
 }

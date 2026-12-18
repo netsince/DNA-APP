@@ -68,6 +68,8 @@ class TA {
     Map<String, dynamic>? protection,
     int? voiceSeed,
     String? authorNote,
+    /// 传 true 才是「清空」—— 光传 null 表示「不改」。
+    bool clearAuthorNote = false,
     int? authorNoteInterval,
     String? musicPath,
   }) {
@@ -85,6 +87,8 @@ class TA {
       originalLink: originalLink ?? this.originalLink,
       protection: protection ?? this.protection,
       voiceSeed: voiceSeed ?? this.voiceSeed,
+      authorNote: clearAuthorNote ? null : (authorNote ?? this.authorNote),
+      authorNoteInterval: authorNoteInterval ?? this.authorNoteInterval,
       musicPath: musicPath ?? this.musicPath,
     );
   }

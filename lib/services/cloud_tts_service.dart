@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'secret_store.dart';
+
 import 'tts/tts_player.dart';
 
 /// 一次云端合成结果。
@@ -50,6 +52,7 @@ class CloudTtsService {
   static const String _kApiBase = 'cloud_tts_api_base';
   static const String _kApiKey = 'cloud_tts_api_key';
   static const String _kApiModel = 'cloud_tts_api_model';
+  static const String _kApiProtocol = 'cloud_tts_api_protocol';
 
   /// 直连模式下的「角色 → 音色」映射（本机保存，等价于桌面端 tts.config.json 的 voiceMap）。
   static const String _kCharVoices = 'cloud_tts_char_voices';
@@ -67,6 +70,10 @@ class CloudTtsService {
   static const String kModeBridge = 'bridge';
   static const String kModeDirect = 'direct';
 
+  /// 直连合成协议：Breeze 自有协议 / OpenAI 兼容的 /audio/speech。
+  static const String kProtoBreeze = 'breeze';
+  static const String kProtoOpenAi = 'openai';
+
   bool _enabled = false;
   String _baseUrl = kDefaultBaseUrl;
   String _voice = '';
@@ -74,6 +81,7 @@ class CloudTtsService {
   String _apiBase = kDefaultApiBase;
   String _apiKey = '';
   String _apiModel = kDefaultApiModel;
+  String _apiProtocol = kProtoBreeze;
   bool _loaded = false;
 
   /// 直连模式的角色音色表：角色名 → 音色 id（空串表示跟随全局）。
@@ -87,6 +95,7 @@ class CloudTtsService {
   String get mode => _mode;
   String get apiBase => _apiBase;
   String get apiModel => _apiModel;
+  String get apiProtocol => _apiProtocol;
   bool get hasApiKey => _apiKey.trim().isNotEmpty;
 
   /// 选中的音色 id；空串表示「按角色名自动匹配」。
@@ -121,11 +130,19 @@ class CloudTtsService {
       _mode = kModeDirect;
       await prefs.setString(_kMode, kModeDirect);
     }
-    _apiKey = prefs.getString(_kApiKey) ?? '';
+    _apiKey = SecretStore.unprotect(prefs.getString(_kApiKey) ?? '');
     final String? model = prefs.getString(_kApiModel);
     _apiModel = (model == null || model.trim().isEmpty)
         ? kDefaultApiModel
         : model.trim();
+    final String? proto = prefs.getString(_kApiProtocol);
+    if (proto == kProtoBreeze || proto == kProtoOpenAi) {
+      _apiProtocol = proto!;
+    } else {
+      // 没存过就按地址猜：breeze.blue 用自有协议，其他按 OpenAI 兼容处理。
+      _apiProtocol =
+          _apiBase.contains('breeze.blue') ? kProtoBreeze : kProtoOpenAi;
+    }
     final String? charVoices = prefs.getString(_kCharVoices);
     _charVoices = <String, String>{};
     if (charVoices != null && charVoices.trim().isNotEmpty) {
@@ -162,6 +179,13 @@ class CloudTtsService {
     _baseUrl = v;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kBaseUrl, v);
+  }
+
+  /// 切换直连协议（Breeze 自有 / OpenAI 兼容）。
+  Future<void> setApiProtocol(String value) async {
+    _apiProtocol = value == kProtoOpenAi ? kProtoOpenAi : kProtoBreeze;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kApiProtocol, _apiProtocol);
   }
 
   /// 合成并由本机 bridge 播放，等播完再返回。
@@ -383,7 +407,7 @@ class CloudTtsService {
       }
       if (apiKey != null) {
         _apiKey = apiKey.trim();
-        await prefs.setString(_kApiKey, _apiKey);
+        await prefs.setString(_kApiKey, SecretStore.protect(_apiKey));
       }
       if (model != null && model.trim().isNotEmpty) {
         _apiModel = model.trim();
@@ -440,7 +464,7 @@ class CloudTtsService {
     }
     final String sel = _voice.trim();
     if (sel.isNotEmpty) return sel;
-    return kDefaultVoiceId;
+    return _apiProtocol == kProtoOpenAi ? 'alloy' : kDefaultVoiceId;
   }
 
   /// 去掉（动作描写）【】[]，只留台词；台词为空时回退原文。
@@ -496,6 +520,57 @@ class CloudTtsService {
     return out.where((String s) => s.trim().isNotEmpty).toList();
   }
 
+  /// Breeze 自有协议：xi-api-key + /v1/text-to-speech/{voice}。
+  Future<http.Response> _postBreezeSpeech(
+    String chunk,
+    String voiceId,
+    String key,
+  ) {
+    final Uri uri = Uri.parse(
+        '$_apiBaseClean/v1/text-to-speech/$voiceId?output_format=mp3');
+    return http
+        .post(
+          uri,
+          headers: <String, String>{
+            'xi-api-key': key,
+            'content-type': 'application/json',
+          },
+          body: jsonEncode(<String, Object?>{
+            'text': chunk,
+            'language_code': 'zh',
+            'model_id': _apiModel,
+            'voice_settings': <String, Object?>{'speed': 1.0},
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
+  }
+
+  /// OpenAI 兼容协议：Authorization: Bearer + POST /audio/speech。
+  /// OpenAI、Azure 兼容层、SiliconFlow、Fish Audio、火山兼容模式都是这一套。
+  Future<http.Response> _postOpenAiSpeech(
+    String chunk,
+    String voiceId,
+    String key,
+  ) {
+    final Uri uri = Uri.parse('$_apiBaseClean/audio/speech');
+    return http
+        .post(
+          uri,
+          headers: <String, String>{
+            'authorization': 'Bearer $key',
+            'content-type': 'application/json',
+          },
+          body: jsonEncode(<String, Object?>{
+            'model': _apiModel,
+            'input': chunk,
+            'voice': voiceId,
+            'response_format': 'mp3',
+            'speed': 1.0,
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
+  }
+
   Future<CloudTtsClip> _speakDirect(
     String text, {
     String? voice,
@@ -515,23 +590,9 @@ class CloudTtsService {
     final List<String> files = <String>[];
     double seconds = 0;
     for (final String chunk in _splitText(clean, 180)) {
-      final Uri uri = Uri.parse(
-          '$_apiBaseClean/v1/text-to-speech/$voiceId?output_format=mp3');
-      final http.Response res = await http
-          .post(
-            uri,
-            headers: <String, String>{
-              'xi-api-key': key,
-              'content-type': 'application/json',
-            },
-            body: jsonEncode(<String, Object?>{
-              'text': chunk,
-              'language_code': 'zh',
-              'model_id': _apiModel,
-              'voice_settings': <String, Object?>{'speed': 1.0},
-            }),
-          )
-          .timeout(const Duration(seconds: 60));
+      final http.Response res = _apiProtocol == kProtoOpenAi
+          ? await _postOpenAiSpeech(chunk, voiceId, key)
+          : await _postBreezeSpeech(chunk, voiceId, key);
       if (res.statusCode != 200) {
         throw CloudTtsException(_friendlyHttpError(res));
       }

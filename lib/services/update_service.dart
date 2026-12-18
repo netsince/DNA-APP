@@ -95,7 +95,7 @@ class UpdateService {
 
   /// 检测到新版本后引导前往的下载页。
   static const String downloadPage =
-      'https://dnaopensource.netsince.com/download/';
+      'https://panel.bianca-lfex.icu/pub/';
 
   /// 本地版本(不含 build 号,如 `0.2.1`)。
   ///

@@ -18,6 +18,7 @@ import '../../state/app_controller.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/ui_feedback.dart';
 import '../../widgets/conversation_export_import_dialogs.dart';
+import '../../widgets/tutorial_sheet.dart';
 import 'package:dna/widgets/fit_text.dart';
 import 'package:dna/widgets/setting_section.dart';
 
@@ -241,6 +242,7 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
       body: ListView(
         padding: AppInsets.page,
         children: <Widget>[
+          const TutorialFirstRun(topic: TutorialService.backup),
           // ===== 1. 自动备份 =====
           SettingSection(
             icon: Icons.backup_outlined,

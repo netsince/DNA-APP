@@ -16,6 +16,7 @@ import 'package:dna/services/settings_service.dart';
 import 'package:dna/services/ta_service.dart';
 import 'package:dna/state/app_controller.dart';
 import 'package:dna/theme/tokens.dart';
+import 'package:dna/widgets/shader_glass.dart';
 
 /// 0.3.0 用户反馈的两项「给用户自己选」：
 ///
@@ -198,14 +199,26 @@ InputDecoration effectiveDecoration(WidgetTester tester) =>
     tester.widget<InputDecorator>(find.byType(InputDecorator)).decoration;
 
 /// 是否渲染了「胶囊」容器（999 圆角 = 输入岛）。
+///
+/// 1.2.17 起胶囊底改由 ShaderGlass / ClipRRect 承担，不再是带
+/// BoxDecoration 的 Container，所以三种载体都算命中。
 bool hasPillContainer(WidgetTester tester) {
-  for (final Container c in tester.widgetList<Container>(
-    find.byType(Container),
+  bool isPill(BorderRadiusGeometry? r) =>
+      r is BorderRadius && r.topLeft.x >= 999;
+
+  for (final Widget w in tester.widgetList(
+    find.byWidgetPredicate(
+      (Widget w) => w is Container || w is ClipRRect || w is ShaderGlass,
+    ),
   )) {
-    final Decoration? d = c.decoration;
-    if (d is! BoxDecoration) continue;
-    final BorderRadiusGeometry? r = d.borderRadius;
-    if (r is BorderRadius && r.topLeft.x >= 999) return true;
+    if (w is Container) {
+      final Decoration? d = w.decoration;
+      if (d is BoxDecoration && isPill(d.borderRadius)) return true;
+    } else if (w is ClipRRect && isPill(w.borderRadius)) {
+      return true;
+    } else if (w is ShaderGlass && isPill(w.borderRadius)) {
+      return true;
+    }
   }
   return false;
 }

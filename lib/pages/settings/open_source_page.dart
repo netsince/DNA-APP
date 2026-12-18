@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:dna/theme/tokens.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:dna/services/tts/tts_service.dart';
-import 'package:dna/utils/platform_capabilities.dart';
 import 'package:dna/widgets/fit_text.dart';
 
 /// 第三方开源组件条目。
@@ -242,16 +240,6 @@ const List<_OssItem> _kOssItems = <_OssItem>[
   ),
 ];
 
-/// ChatTTS 语音模型：非随应用打包，而是用户安装 App 后手动下载的模型组件。
-/// 因此单独列出——已安装时正常显示；未安装时置灰并置于列表最底部。
-const _OssItem _kChatTts = _OssItem(
-  name: 'ChatTTS',
-  purpose: '端侧语音合成模型（TTS 引擎的声学模型）',
-  license: 'AGPL-3.0',
-  url: 'https://github.com/2noise/ChatTTS',
-  notice: 'ChatTTS 模型基于 AGPL-3.0 许可证发布，请在使用与分发时遵守其许可证要求。',
-);
-
 /// 开源页面：列出本项目使用的第三方开源项目、License 与 Notice。
 class OpenSourcePage extends StatefulWidget {
   const OpenSourcePage({super.key});
@@ -261,26 +249,6 @@ class OpenSourcePage extends StatefulWidget {
 }
 
 class _OpenSourcePageState extends State<OpenSourcePage> {
-  /// ChatTTS 模型是否已安装。null 表示尚未检测完成。
-  bool? _chatTtsReady;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkChatTts();
-  }
-
-  Future<void> _checkChatTts() async {
-    // Web 端不支持端侧 TTS，直接标记未安装（置灰），不触发原生检测。
-    if (!PlatformCapabilities.ttsSupported) {
-      if (mounted) setState(() => _chatTtsReady = false);
-      return;
-    }
-    final bool ready = await TtsService.instance.isModelsReady();
-    if (!mounted) return;
-    setState(() => _chatTtsReady = ready);
-  }
-
   Future<void> _open(BuildContext context, String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
@@ -339,21 +307,6 @@ class _OpenSourcePageState extends State<OpenSourcePage> {
                     _OssTile(item: item, onTap: () => _open(context, item.url)),
                     const Divider(height: 1),
                   ],
-                  // ChatTTS 模型：已安装正常显示；未安装置灰（不可点）并排在末尾。
-                  _OssTile(
-                    item: _kChatTts,
-                    enabled: _chatTtsReady ?? false,
-                    trailing: _chatTtsReady == null
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : null,
-                    onTap: (_chatTtsReady ?? false)
-                        ? () => _open(context, _kChatTts.url)
-                        : null,
-                  ),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -369,22 +322,16 @@ class _OssTile extends StatelessWidget {
   const _OssTile({
     required this.item,
     required this.onTap,
-    this.enabled = true,
-    this.trailing,
   });
 
   final _OssItem item;
   final VoidCallback? onTap;
-  final bool enabled;
-
-  /// 自定义尾部组件；默认显示「打开」图标。
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
-      onTap: enabled ? onTap : null,
+      onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
@@ -399,23 +346,22 @@ class _OssTile extends StatelessWidget {
                       Expanded(
                         child: FitText(
                           item.name,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontWeight: AppWeight.medium,
-                            color: enabled ? null : cs.outline,
                           ),
                         ),
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: enabled ? cs.secondaryContainer : cs.surfaceContainerHighest,
+                          color: cs.secondaryContainer,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: FitText(
                           item.license,
                           style: TextStyle(
                             fontSize: AppFontSize.tiny,
-                            color: enabled ? cs.onSecondaryContainer : cs.outline,
+                            color: cs.onSecondaryContainer,
                           ),
                         ),
                       ),
@@ -427,18 +373,8 @@ class _OssTile extends StatelessWidget {
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
-                        ?.copyWith(color: enabled ? cs.onSurfaceVariant : cs.outline),
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  if (!enabled) ...[
-                    const SizedBox(height: 4),
-                    FitText(
-                      '未安装 · 需在语音合成设置中下载模型',
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelSmall
-                          ?.copyWith(color: cs.outline),
-                    ),
-                  ],
                   if (item.notice != null) ...[
                     const SizedBox(height: 4),
                     Container(
@@ -461,8 +397,7 @@ class _OssTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            trailing ??
-                Icon(Icons.open_in_new, size: 18, color: enabled ? cs.primary : cs.outline),
+            Icon(Icons.open_in_new, size: 18, color: cs.primary),
           ],
         ),
       ),

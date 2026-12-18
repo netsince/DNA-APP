@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'package:dna/theme/tokens.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../services/product_version.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:dna/services/app_update_service.dart';
@@ -17,11 +20,11 @@ import 'update_dialog.dart';
 
 /// 应用信息：名称、版本、作者、官网等。
 abstract final class AppInfo {
-  static const String name = '与汝共奏';
-  static const String nameEn = 'DNA ULTRA 1.0';
+  static const String name = 'DNA ULTRA';
+  static const String nameEn = 'Duet Nurturing Ally · Ultra';
   static const String tagline = '开源 · 数据本地 · 隐私优先的角色扮演 APP';
-  static const String officialSite = 'https://dnaopensource.netsince.com';
-  static const String downloadPage = 'https://dnaopensource.netsince.com/download';
+  static const String officialSite = 'https://panel.bianca-lfex.icu';
+  static const String downloadPage = 'https://panel.bianca-lfex.icu/pub/';
   static const String community = 'https://dnaisland.nb6.ltd';
   static const String sourceRepo = 'https://github.com/netsince/dna-app';
   static const String communityRepo = 'https://github.com/netsince/dnaisland';
@@ -84,6 +87,12 @@ class _AboutPageState extends State<AboutPage> {
   }
 
   Future<void> _loadVersion() async {
+    // 桌面端版本号来自 prefs（exe 的 VERSIONINFO 改不了，见 ProductVersion）。
+    if (!Platform.isAndroid && ProductVersion.current.trim().isNotEmpty) {
+      if (!mounted) return;
+      setState(() => _version = ProductVersion.current.trim());
+      return;
+    }
     try {
       final PackageInfo info = await PackageInfo.fromPlatform();
       if (!mounted) return;
@@ -430,12 +439,18 @@ class _InAppUpdateCardState extends State<_InAppUpdateCard> {
       _manifest = null;
     });
     await AppUpdateService.instance.setBaseUrl(_baseCtrl.text);
+    // 把输入框换成真正会被请求的地址，避免「看着是 A、其实查的是 B」。
+    final String effective = AppUpdateService.normalizeBaseUrl(_baseCtrl.text);
+    if (effective != _baseCtrl.text.trim() && mounted) {
+      _baseCtrl.text = effective;
+    }
     final AppUpdateManifest? m = await AppUpdateService.instance.fetch();
     if (!mounted) return;
     if (m == null) {
       setState(() {
         _busy = false;
-        _status = '没拉到更新清单：确认地址能访问，且根目录有 update.json';
+        _status = '没拉到更新清单（$effective/update.json）：'
+            '确认地址能访问，且该目录下有 update.json';
       });
       return;
     }
@@ -478,6 +493,11 @@ class _InAppUpdateCardState extends State<_InAppUpdateCard> {
           _status = '已交给系统安装器，按提示完成安装';
         });
       } else {
+        // 先把目标版本记下来，覆盖重启后由 ProductVersion 落地。
+        try {
+          final SharedPreferences prefs = await SharedPreferences.getInstance();
+          await prefs.setString('update_pending_version', m.version);
+        } catch (_) {}
         await AppUpdateService.instance.applyWindows(path);
       }
     } catch (e) {

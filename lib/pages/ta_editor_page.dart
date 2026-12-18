@@ -1,10 +1,16 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 
 import '../models/ta.dart';
 import '../state/app_controller.dart';
 import '../widgets/app_editor_frame.dart';
 import '../widgets/fit_text.dart';
+import '../widgets/tutorial_sheet.dart';
 import '../services/image_pick_capability.dart';
+import '../utils/api_guard.dart';
+import '../utils/dialogs.dart';
+import '../models/service_results.dart';
 import 'ta_editor/ta_editor_form.dart';
 
 /// 角色卡编辑器**外壳**：顶栏、菜单、保存按钮、导航都在这里。
@@ -45,6 +51,9 @@ class _TaEditorPageState extends State<TaEditorPage> {
   /// 保存 / 发布进行中：防止连点重复提交，也用来在失败后复位。
   bool _saving = false;
 
+  /// AI 帮写进行中。
+  bool _aiBusy = false;
+
   @override
   void dispose() {
     _form.dispose();
@@ -82,6 +91,103 @@ class _TaEditorPageState extends State<TaEditorPage> {
     await _form.afterSave();
     if (!mounted) return;
     Navigator.of(context).pop();
+  }
+
+  static String _pick(Object? v, String fallback) {
+    final String t = v?.toString().trim() ?? '';
+    return t.isEmpty ? fallback : t;
+  }
+
+  /// AI 帮写角色卡：给一句设定，模型写出一张卡并回填表单（不自动保存）。
+  Future<void> _aiWrite() async {
+    final AppController? controller = widget.controller;
+    if (controller == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: FitText('AI 帮写只在本地角色库里可用')),
+      );
+      return;
+    }
+    if (_aiBusy) {
+      return;
+    }
+    if (!ensureApiReady(context: context, controller: controller)) {
+      return;
+    }
+    final String? brief = await showTextInputDialog(
+      context: context,
+      title: 'AI 帮写角色卡',
+      hintText: '一句话设定，比如：嘴硬心软的剑灵，五百年前被人封印',
+      confirmText: '生成',
+      minLines: 2,
+      maxLines: 5,
+    );
+    if (!mounted || brief == null || brief.trim().isEmpty) {
+      return;
+    }
+    setState(() => _aiBusy = true);
+    try {
+      final List<Map<String, String>> payload = <Map<String, String>>[
+        <String, String>{
+          'role': 'system',
+          'content': '你是角色卡设计器。根据用户的一句话设定写一张角色卡。'
+              '只输出一个 JSON 对象，不要 markdown 代码块，不要解释：'
+              '{"name":"名字","gender":"女|男|无性","persona":"人设，200-400字：身份、经历、性格、说话方式、禁忌与软肋","intro":"一句话简介","opening":"开场白，第一人称台词，可带括号动作","tags":["标签1","标签2","标签3"],"authorNote":"作者注，50字内：提醒模型怎么演这个角色"}',
+        },
+        <String, String>{'role': 'user', 'content': brief.trim()},
+      ];
+      final ChatCompletionResult result =
+          await controller.llmProvider.createChatCompletion(
+        controller.buildLlmRequest(messages: payload),
+      );
+      if (!mounted) {
+        return;
+      }
+      if (!result.success || result.content == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: FitText('生成失败：${result.errorMessage ?? '未知错误'}')),
+        );
+        return;
+      }
+      String raw = result.content!.trim();
+      final int s = raw.indexOf('{');
+      final int e = raw.lastIndexOf('}');
+      if (s >= 0 && e > s) {
+        raw = raw.substring(s, e + 1);
+      }
+      final Map<String, dynamic> m =
+          (jsonDecode(raw) as Map).cast<String, dynamic>();
+      final TA base = _form.current();
+      final List<String> tags = m['tags'] is List
+          ? (m['tags'] as List)
+              .map((Object? t) => '$t'.trim())
+              .where((String t) => t.isNotEmpty)
+              .toList()
+          : base.tags;
+      _form.fillFromAi(base.copyWith(
+        name: _pick(m['name'], base.name),
+        gender: _pick(m['gender'], base.gender),
+        persona: _pick(m['persona'], base.persona),
+        intro: _pick(m['intro'], base.intro),
+        opening: _pick(m['opening'], base.opening),
+        tags: tags,
+        authorNote: _pick(m['authorNote'], base.authorNote ?? ''),
+        authorNoteInterval:
+            base.authorNoteInterval == 0 ? 2 : base.authorNoteInterval,
+      ));
+      if (mounted) {
+        setState(() {});
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: FitText('解析失败：$e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _aiBusy = false);
+      }
+    }
   }
 
   /// 返回时若还有未保存修改，先确认；没有修改就直接走。
@@ -133,9 +239,22 @@ class _TaEditorPageState extends State<TaEditorPage> {
                 case 'import':
                   _form.importViaDialog();
                   break;
+                case 'ai':
+                  _aiWrite();
+                  break;
               }
             },
             itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+              const PopupMenuItem<String>(
+                value: 'ai',
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.auto_awesome_outlined),
+                    SizedBox(width: 8),
+                    FitText('AI 帮写'),
+                  ],
+                ),
+              ),
               const PopupMenuItem<String>(
                 value: 'export',
                 child: Row(
@@ -165,12 +284,17 @@ class _TaEditorPageState extends State<TaEditorPage> {
           ),
         ],
       ),
-      body: TaEditorForm(
-        ta: widget.ta,
-        formController: _form,
-        imagePicker: const DefaultImagePickCapability(),
-        bgmSizeLimitUnlocked:
-            widget.controller?.settings.bgmSizeLimitUnlocked ?? false,
+      body: Stack(
+        children: <Widget>[
+          TaEditorForm(
+            ta: widget.ta,
+            formController: _form,
+            imagePicker: const DefaultImagePickCapability(),
+            bgmSizeLimitUnlocked:
+                widget.controller?.settings.bgmSizeLimitUnlocked ?? false,
+          ),
+          const TutorialFirstRun(topic: TutorialService.taEdit),
+        ],
       ),
       floatingActionButton: AppEditorFab(
         onPressed: _save,

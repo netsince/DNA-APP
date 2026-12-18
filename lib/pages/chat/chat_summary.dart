@@ -312,6 +312,249 @@ mixin ChatSummaryHelpers on ChatStateMixin {
     setState(() {});
   }
 
+  /// 超出上下文预算时自动压缩：把「本来会被丢掉」的旧消息压成摘要。
+  ///
+  /// 预算算法在 ChatMessageSlice.sliceForPayload：从最新往最老累积 token，
+  /// 装不下的更早消息会被丢掉。这里把丢掉的那段续写成摘要，
+  /// 下一轮它就是「已有摘要」的一部分 —— 长对话既省 token 又不丢剧情。
+  bool _compactRunning = false;
+
+  // 由 ChatActionsSend 的抽象声明调用（同一 part 库），这里只看得到"未被直接引用"。
+  // ignore: unused_element
+  Future<void> _afterTurnHousekeeping() async {
+    await _maybePromptSummary();
+    await _maybeAutoCompactContext();
+    await _maybeExtractMemory();
+  }
+
+  Future<void> _maybeAutoCompactContext() async {
+    if (!widget.controller.settings.autoCompactContext) {
+      return;
+    }
+    if (_summaryInProgress || _compactRunning || !mounted) {
+      return;
+    }
+    final List<ConversationMessage> dropped = _contextDroppedMessages();
+    // 只有真的丢了一批才压：零星几条不值一次模型调用。
+    if (dropped.length < 8) {
+      return;
+    }
+    await compactContextNow(silent: true);
+  }
+
+  bool _memoryExtracting = false;
+  int _memoryExtractCursor = 0;
+
+  /// 长期记忆抽取：每攒够 6 条消息跑一次，让模型从最近对话里摘出
+  /// 「以后还有用」的用户事实，写进 MemoryService（按角色分开存）。
+  // ignore: unused_element
+  Future<void> _maybeExtractMemory() async {
+    await MemoryService.instance.ensureLoaded();
+    if (!MemoryService.instance.enabled || _memoryExtracting || _isGroup) {
+      return;
+    }
+    final TA? ta = _ta;
+    if (ta == null) {
+      return;
+    }
+    final int nowCount = _conversation.messages.length;
+    if (nowCount - _memoryExtractCursor < 6) {
+      return;
+    }
+    final List<ConversationMessage> recent = _conversation.messages
+        .where((ConversationMessage m) => m.kind == 'message')
+        .toList();
+    if (recent.length < 4) {
+      return;
+    }
+    final int from = recent.length > 24 ? recent.length - 24 : 0;
+    final String transcript = recent
+        .sublist(from)
+        .map((ConversationMessage m) =>
+            '${m.role == 'user' ? '用户' : ta.name}：${m.text}')
+        .join('\n');
+    _memoryExtracting = true;
+    _memoryExtractCursor = nowCount;
+    try {
+      final List<Map<String, String>> payload = <Map<String, String>>[
+        <String, String>{
+          'role': 'system',
+          'content': '你是记忆整理器。从下面的对话里摘出关于「用户」的、以后还有用的长期事实（偏好、经历、关系、约定、称呼、习惯）。'
+              '只输出这类条目，每行一条，以「- 」开头，每条不超过 30 字，最多 5 条。'
+              '不要写剧情流水账，不要写一次性的情绪，不要重复已有记忆。没有就只输出「无」。\n\n已有记忆：\n${MemoryService.instance.promptTextFor(ta.id)}',
+        },
+        <String, String>{'role': 'user', 'content': transcript},
+      ];
+      final ChatCompletionResult result =
+          await widget.controller.llmProvider.createChatCompletion(
+        widget.controller.buildLlmRequest(messages: payload),
+      );
+      if (!result.success || result.content == null) {
+        return;
+      }
+      final List<String> items = result.content!
+          .split(RegExp(r'\r?\n'))
+          .map((String l) => l.trim())
+          .where((String l) =>
+              l.startsWith('- ') || l.startsWith('• ') || l.startsWith('· '))
+          .map((String l) => l.substring(2).trim())
+          .where((String l) => l.isNotEmpty)
+          .toList();
+      if (items.isNotEmpty) {
+        await MemoryService.instance.addMany(ta.id, items);
+      }
+    } catch (_) {
+      // 记忆抽取失败不影响聊天。
+    } finally {
+      _memoryExtracting = false;
+    }
+  }
+
+
+  /// 当前预算下会被丢掉的那段消息（不含摘要锚点之前的、不含非 message 气泡）。
+  List<ConversationMessage> _contextDroppedMessages() {
+    final ConversationSummary? previous = ChatMessageSlice.latestSummary(_conversation);
+    final MessageSlice probe = ChatMessageSlice.sliceForPayload(
+      _conversation,
+      maxMessages: widget.controller.settings.maxContextMessages,
+      maxTokens: widget.controller.settings.maxContextTokens,
+      tokenCounter: _tokenCounter,
+      tokenModel: widget.controller.settings.selectedModel,
+      summaryText: previous?.text,
+    );
+    final Set<String> keptIds =
+        probe.messages.map((ConversationMessage m) => m.id).toSet();
+    if (keptIds.isEmpty) {
+      return <ConversationMessage>[];
+    }
+    final int summaryEnd = ChatMessageSlice.summaryEndIndex(_conversation);
+    final List<ConversationMessage> out = <ConversationMessage>[];
+    for (int i = summaryEnd + 1; i < _conversation.messages.length; i++) {
+      final ConversationMessage m = _conversation.messages[i];
+      if (m.kind != 'message') {
+        continue;
+      }
+      if (keptIds.contains(m.id)) {
+        break;
+      }
+      out.add(m);
+    }
+    return out;
+  }
+
+  /// 手动「压缩上下文」：边界由预算算出来，不用再选锚点。
+  Future<void> compactContextNow({bool silent = false}) async {
+    if (_summaryInProgress || _compactRunning) {
+      if (!silent) {
+        showSnack(context, '正在整理上下文，稍等。');
+      }
+      return;
+    }
+    if (!ensureApiReady(context: context, controller: widget.controller)) {
+      return;
+    }
+    final List<ConversationMessage> dropped = _contextDroppedMessages();
+    if (dropped.isEmpty) {
+      if (!silent) {
+        showSnack(context, '上下文还在预算内，不用压缩。');
+      }
+      return;
+    }
+    final ConversationSummary? previous = ChatMessageSlice.latestSummary(_conversation);
+    final String sourceText = _summaryTranscript(dropped);
+    if (sourceText.trim().isEmpty) {
+      if (!silent) {
+        showSnack(context, '这段没有可压缩的文字内容。');
+      }
+      return;
+    }
+    final String personaContext = _buildPersonaWorldContext();
+    final World? world = _world;
+    final List<Map<String, String>> payload = <Map<String, String>>[
+      <String, String>{
+        'role': 'system',
+        'content': previous != null && previous.text.trim().isNotEmpty
+            ? ChatSystemPrompt.summaryInstructionExtend
+            : ChatSystemPrompt.summaryInstruction,
+      },
+      if (personaContext.isNotEmpty)
+        <String, String>{'role': 'system', 'content': '上下文：\n$personaContext'},
+      if (world != null && world.forbiddenWords.isNotEmpty)
+        <String, String>{
+          'role': 'system',
+          'content':
+              '禁止输出词语：${world.forbiddenWords.join('、')}。即使历史对话或群设定中出现，也必须避免输出，可改写替换。',
+        },
+      if (previous != null && previous.text.trim().isNotEmpty)
+        <String, String>{
+          'role': 'user',
+          'content': '已有摘要：\n${previous.text.trim()}',
+        },
+      <String, String>{'role': 'user', 'content': '新增对话：\n$sourceText'},
+    ];
+    _compactRunning = true;
+    if (mounted) {
+      setState(() {});
+    }
+    try {
+      final ChatCompletionResult result =
+          await widget.controller.llmProvider.createChatCompletion(
+        widget.controller.buildLlmRequest(messages: payload),
+      );
+      if (!mounted) {
+        return;
+      }
+      if (!result.success || result.content == null) {
+        if (!silent) {
+          showSnack(context, result.errorMessage ?? '压缩失败。');
+        }
+        return;
+      }
+      final String summaryText = result.content!.trim();
+      if (summaryText.isEmpty || summaryText.length >= sourceText.length) {
+        if (!silent) {
+          showSnack(context, '压缩没变短，已放弃这一轮。');
+        }
+        return;
+      }
+      final String anchorId = dropped.last.id;
+      final ConversationSummary summary = ConversationSummary(
+        id: newId(),
+        text: summaryText,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        endMessageId: anchorId,
+      );
+      _conversation = _conversation.copyWith(
+        summaries: <ConversationSummary>[..._conversation.summaries, summary],
+      );
+      _insertMessageAfter(
+        anchorId,
+        ConversationMessage(
+          id: newId(),
+          role: 'system',
+          text: '上下文已压缩 ${dropped.length} 条 · 长按查看/删除',
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          kind: 'summary',
+          summaryId: summary.id,
+          anchorMessageId: anchorId,
+        ),
+      );
+      await widget.controller.upsertConversation(_conversation);
+      if (!mounted) {
+        return;
+      }
+      setState(() {});
+      if (!silent) {
+        showSnack(context, '已把 ${dropped.length} 条历史压成摘要');
+      }
+    } finally {
+      _compactRunning = false;
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
   void _cancelSummary() {
     if (!_summaryInProgress || _pendingSummary == null) {
       return;

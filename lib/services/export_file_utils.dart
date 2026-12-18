@@ -63,11 +63,22 @@ class ExportFileUtils {
     required String fileName,
     required String ext,
     required String dialogTitle,
+  }) =>
+      exportBytes(
+        bytes: Uint8List.fromList(const Utf8Encoder().convert(content)),
+        fileName: fileName,
+        ext: ext,
+        dialogTitle: dialogTitle,
+      );
+
+  /// 导出任意二进制内容（ZIP / EPUB / 音频等）。返回落盘路径；取消返回 null。
+  static Future<ExportImportResult<String?>> exportBytes({
+    required Uint8List bytes,
+    required String fileName,
+    required String ext,
+    required String dialogTitle,
   }) async {
     try {
-      final Uint8List bytes = Uint8List.fromList(
-        const Utf8Encoder().convert(content),
-      );
 
       if (kIsWeb) {
         // Web 无文件系统:交给浏览器触发下载。

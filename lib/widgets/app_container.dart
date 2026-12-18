@@ -36,6 +36,7 @@ class AppContainer<T extends Object?> extends StatelessWidget {
     this.duration,
     this.tappable = true,
     this.onClosed,
+    this.closedGlass = true,
   });
 
   /// 关闭态:列表里的卡片 / 按钮(原样搬入,不再包 InkWell)。
@@ -72,6 +73,13 @@ class AppContainer<T extends Object?> extends StatelessWidget {
   /// 容器关闭(缩回原位)时回传的结果,透传给 [OpenContainer.onClosed]。
   final void Function(T? result)? onClosed;
 
+  /// 关闭态外框是否由本容器自己铺一层 [LiquidGlass]。
+  ///
+  /// 默认 true：卡片本身就是玻璃。侧边栏那几行外面已经套了统一的玻璃
+  /// 外壳,这里必须传 false —— 否则两层玻璃叠在一起,会多出一圈内描边,
+  /// 看上去像"框里又有一个框"。
+  final bool closedGlass;
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -96,14 +104,21 @@ class AppContainer<T extends Object?> extends StatelessWidget {
       closedElevation: card.elevation ?? 0,
       openElevation: 0,
       closedShape: closed,
-      closedBuilder: (BuildContext context, VoidCallback open) => LiquidGlass(
-        borderRadius: closedRadius,
-        tint: cs.primary,
-        fill: Theme.of(context).brightness == Brightness.dark
-            ? AppSurfaces.glassFillWeak
-            : null,
-        child: closedBuilder(context, open),
-      ),
+      closedBuilder: (BuildContext context, VoidCallback open) {
+        final Widget inner = closedBuilder(context, open);
+        if (!closedGlass) return inner;
+        return LiquidGlass(
+          borderRadius: closedRadius,
+          tint: cs.primary,
+          // 真玻璃：卡片后面就是应用背景，糊一下才有厚度。
+          blur: 14,
+          lite: true,
+          fill: Theme.of(context).brightness == Brightness.dark
+              ? AppSurfaces.glassFillWeak
+              : null,
+          child: inner,
+        );
+      },
       openBuilder: openBuilder,
       tappable: tappable,
       onClosed: onClosed,

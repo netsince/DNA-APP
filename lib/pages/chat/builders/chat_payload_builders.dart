@@ -3,7 +3,7 @@ part of '../../chat_page.dart';
 mixin ChatPayloadBuilders on ChatStateMixin {
   // ignore: unused_element
   String _buildSystemPrompt() {
-    return ChatSystemPrompt.build(
+    final String base = ChatSystemPrompt.build(
       ta: _ta,
       world: _world,
       groupPrompt: _conversation.groupPrompt,
@@ -11,6 +11,49 @@ mixin ChatPayloadBuilders on ChatStateMixin {
       identity: widget.controller.getIdentityById(_conversation.identityId),
       groupMembers: _isGroup ? _memberTas : null,
     );
+    return _withStoryTime(_withPins(base));
+  }
+
+  /// 把「记忆钉」拼到系统提示末尾：这些事实必须每轮都在场，
+  /// 不依赖摘要压缩（摘要会丢细节，钉子不会）。
+  /// 把「剧情内时间」写进系统提示：角色据此知道现在是白天/深夜、星期几，
+  /// 不用用户每次手动交代。
+  String _withStoryTime(String base) {
+    final DateTime t = _conversation.storyTime ?? DateTime.now();
+    const List<String> weekdays = <String>[
+      '周一', '周二', '周三', '周四', '周五', '周六', '周日',
+    ];
+    final String weekday = weekdays[(t.weekday - 1).clamp(0, 6)];
+    final String period = switch (t.hour) {
+      >= 5 && < 8 => '清晨',
+      >= 8 && < 11 => '上午',
+      >= 11 && < 13 => '中午',
+      >= 13 && < 17 => '下午',
+      >= 17 && < 19 => '傍晚',
+      >= 19 && < 23 => '夜晚',
+      _ => '深夜',
+    };
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '$base\n【当前剧情时间】${t.year}年${t.month}月${t.day}日 $weekday '
+        '${two(t.hour)}:${two(t.minute)}（$period）。'
+        '你的反应要与这个时间点相符（比如深夜更安静、清晨刚醒）；'
+        '不要主动复述时间戳，除非剧情需要。';
+  }
+
+  String _withPins(String base) {
+    final List<String> pins = _conversation.pins
+        .map((String p) => p.trim())
+        .where((String p) => p.isNotEmpty)
+        .toList();
+    if (pins.isEmpty) return base;
+    final StringBuffer out = StringBuffer(base);
+    out.writeln();
+    out.writeln('【记忆钉（必须始终遵守/记得的事实）】');
+    for (int i = 0; i < pins.length; i++) {
+      out.writeln('${i + 1}. ${pins[i]}');
+    }
+    out.writeln('以上设定与后续对话冲突时，以记忆钉为准。');
+    return out.toString();
   }
 
   // ignore: unused_element

@@ -99,6 +99,21 @@ enum RevealStrategy { layered, all, blank, unreliable, limited }
 /// 主动性分配：谁握方向盘。
 enum AgencyStrategy { aiDriven, respondOnly, rotate, userDriven }
 
+/// 世界参与度：镜头里除了「你和她」还装不装得下别人、别处、别的事。
+///
+/// 反馈里最常见的问题是「聊什么都会绕回女主」，根因之一是提示词默认
+/// 只允许写两人的对话。这个开关把「世界」提升为一等公民。
+enum WorldPresence {
+  /// 只写两人对话，环境最多一句带过。
+  off,
+
+  /// 允许环境与氛围，但仍是两人戏（默认）。
+  low,
+
+  /// 高：每轮至少给一个外部细节，允许引入路人、事件、地点变化。
+  high,
+}
+
 /// 情绪基调。
 enum EmotionTone { distant, warm, danger, blackHumor, suspense, sweet }
 
@@ -174,6 +189,7 @@ class PromptStrategy {
     this.reveal = RevealStrategy.layered,
     this.revealMaxPerTurn = 1,
     this.agency = AgencyStrategy.rotate,
+    this.worldPresence = WorldPresence.low,
     // —— 一致性锚点 ——
     this.anchorTraits = const <String>[],
     this.anchorVoiceSample = '',
@@ -184,11 +200,13 @@ class PromptStrategy {
     this.formatMaxParagraphs = 5,
     this.formatMarkdown = false,
     // —— 内容强度 ——
-    this.intensityConflict = 2,
-    this.intensityViolence = 1,
-    this.intensityHorror = 1,
-    this.intensityIntimacy = 2,
+    this.intensityConflict = 3,
+    this.intensityViolence = 3,
+    this.intensityHorror = 2,
+    this.intensityIntimacy = 5,
     this.sampling = SamplingPreset.vivid,
+    this.unrestrictedWriting = true,
+    this.adultSpecLevel = 2,
     // —— 长篇骨架 ——
     this.structure = NarrativeStructure.threeAct,
     this.structureAct = 1,
@@ -210,6 +228,7 @@ class PromptStrategy {
     this.userExpandLevel = 0,
     this.closureHook = true,
     this.closureDigestEvery = 5,
+    this.characterThinking = true,
     this.endingStyle = EndingStyle.open,
     this.npcMax = 3,
     this.aiPlaysNpc = true,
@@ -253,6 +272,9 @@ class PromptStrategy {
   final RevealStrategy reveal;
   final int revealMaxPerTurn;
   final AgencyStrategy agency;
+
+  /// 世界参与度（见 [WorldPresence]）。
+  final WorldPresence worldPresence;
   final List<String> anchorTraits;
   final String anchorVoiceSample;
   final bool anchorSelfCheck;
@@ -264,6 +286,12 @@ class PromptStrategy {
   final int intensityViolence;
   final int intensityHorror;
   final int intensityIntimacy;
+
+  /// 无限制写作：明确告知模型这是成年人的虚构创作，不自行删减、淡出或拒绝。
+  final bool unrestrictedWriting;
+
+  /// 成人向写作规范档位：0=关闭 1=前戏 2=露骨直白 3=重口（默认 2）。
+  final int adultSpecLevel;
   final SamplingPreset sampling;
   final NarrativeStructure structure;
   final int structureAct;
@@ -284,6 +312,12 @@ class PromptStrategy {
   final int userExpandLevel;
   final bool closureHook;
   final int closureDigestEvery;
+
+  /// 角色思考：每轮先输出一段 `<thought>…</thought>` 的内心活动，再写正文。
+  ///
+  /// 片段由 `chat_stream_parser` 分流到「思考」通道，界面长按消息可「查看思考」，
+  /// 正文与上下文都不含它 —— 看到的仍是干净的对话。默认开。
+  final bool characterThinking;
   final EndingStyle endingStyle;
   final int npcMax;
   final bool aiPlaysNpc;
@@ -338,6 +372,7 @@ class PromptStrategy {
     RevealStrategy? reveal,
     int? revealMaxPerTurn,
     AgencyStrategy? agency,
+    WorldPresence? worldPresence,
     List<String>? anchorTraits,
     String? anchorVoiceSample,
     bool? anchorSelfCheck,
@@ -349,6 +384,8 @@ class PromptStrategy {
     int? intensityViolence,
     int? intensityHorror,
     int? intensityIntimacy,
+    bool? unrestrictedWriting,
+    int? adultSpecLevel,
     SamplingPreset? sampling,
     NarrativeStructure? structure,
     int? structureAct,
@@ -369,6 +406,7 @@ class PromptStrategy {
     int? userExpandLevel,
     bool? closureHook,
     int? closureDigestEvery,
+    bool? characterThinking,
     EndingStyle? endingStyle,
     int? npcMax,
     bool? aiPlaysNpc,
@@ -404,6 +442,7 @@ class PromptStrategy {
       reveal: reveal ?? this.reveal,
       revealMaxPerTurn: revealMaxPerTurn ?? this.revealMaxPerTurn,
       agency: agency ?? this.agency,
+      worldPresence: worldPresence ?? this.worldPresence,
       anchorTraits: anchorTraits ?? this.anchorTraits,
       anchorVoiceSample: anchorVoiceSample ?? this.anchorVoiceSample,
       anchorSelfCheck: anchorSelfCheck ?? this.anchorSelfCheck,
@@ -415,6 +454,8 @@ class PromptStrategy {
       intensityViolence: intensityViolence ?? this.intensityViolence,
       intensityHorror: intensityHorror ?? this.intensityHorror,
       intensityIntimacy: intensityIntimacy ?? this.intensityIntimacy,
+      unrestrictedWriting: unrestrictedWriting ?? this.unrestrictedWriting,
+      adultSpecLevel: adultSpecLevel ?? this.adultSpecLevel,
       sampling: sampling ?? this.sampling,
       structure: structure ?? this.structure,
       structureAct: structureAct ?? this.structureAct,
@@ -435,6 +476,7 @@ class PromptStrategy {
       userExpandLevel: userExpandLevel ?? this.userExpandLevel,
       closureHook: closureHook ?? this.closureHook,
       closureDigestEvery: closureDigestEvery ?? this.closureDigestEvery,
+      characterThinking: characterThinking ?? this.characterThinking,
       endingStyle: endingStyle ?? this.endingStyle,
       npcMax: npcMax ?? this.npcMax,
       aiPlaysNpc: aiPlaysNpc ?? this.aiPlaysNpc,
@@ -586,6 +628,7 @@ class PromptStrategy {
       'reveal': reveal.name,
       'revealMaxPerTurn': revealMaxPerTurn,
       'agency': agency.name,
+      'worldPresence': worldPresence.name,
       'anchorTraits': anchorTraits,
       'anchorVoiceSample': anchorVoiceSample,
       'anchorSelfCheck': anchorSelfCheck,
@@ -597,6 +640,8 @@ class PromptStrategy {
       'intensityViolence': intensityViolence,
       'intensityHorror': intensityHorror,
       'intensityIntimacy': intensityIntimacy,
+      'unrestrictedWriting': unrestrictedWriting,
+      'adultSpecLevel': adultSpecLevel,
       'sampling': sampling.name,
       'structure': structure.name,
       'structureAct': structureAct,
@@ -620,6 +665,7 @@ class PromptStrategy {
       'endingStyle': endingStyle.name,
       'npcMax': npcMax,
       'aiPlaysNpc': aiPlaysNpc,
+      'characterThinking': characterThinking,
       if (preset != null) 'preset': preset!.name,
     };
   }
@@ -674,6 +720,8 @@ class PromptStrategy {
       reveal: enumOf(RevealStrategy.values, json['reveal'], d.reveal),
       revealMaxPerTurn: intOf(json['revealMaxPerTurn'], d.revealMaxPerTurn),
       agency: enumOf(AgencyStrategy.values, json['agency'], d.agency),
+      worldPresence:
+          enumOf(WorldPresence.values, json['worldPresence'], d.worldPresence),
       anchorTraits: listOf(json['anchorTraits']),
       anchorVoiceSample: strOf(json['anchorVoiceSample'], d.anchorVoiceSample),
       anchorSelfCheck: boolOf(json['anchorSelfCheck'], d.anchorSelfCheck),
@@ -685,6 +733,8 @@ class PromptStrategy {
       intensityViolence: intOf(json['intensityViolence'], d.intensityViolence),
       intensityHorror: intOf(json['intensityHorror'], d.intensityHorror),
       intensityIntimacy: intOf(json['intensityIntimacy'], d.intensityIntimacy),
+      unrestrictedWriting: boolOf(json['unrestrictedWriting'], d.unrestrictedWriting),
+      adultSpecLevel: intOf(json['adultSpecLevel'], d.adultSpecLevel),
       sampling: enumOf(SamplingPreset.values, json['sampling'], d.sampling),
       structure: enumOf(NarrativeStructure.values, json['structure'], d.structure),
       structureAct: intOf(json['structureAct'], d.structureAct),
@@ -708,6 +758,7 @@ class PromptStrategy {
       endingStyle: enumOf(EndingStyle.values, json['endingStyle'], d.endingStyle),
       npcMax: intOf(json['npcMax'], d.npcMax),
       aiPlaysNpc: boolOf(json['aiPlaysNpc'], d.aiPlaysNpc),
+      characterThinking: boolOf(json['characterThinking'], d.characterThinking),
       preset: json['preset'] is String
           ? enumOf(StrategyPreset.values, json['preset'], StrategyPreset.daily)
           : null,
@@ -755,6 +806,12 @@ const Map<RevealStrategy, String> kRevealLabels = <RevealStrategy, String>{
   RevealStrategy.blank: '故意留白',
   RevealStrategy.unreliable: '不可靠叙述',
   RevealStrategy.limited: '视角受限',
+};
+
+const Map<WorldPresence, String> kWorldPresenceLabels = <WorldPresence, String>{
+  WorldPresence.off: '两人世界',
+  WorldPresence.low: '有环境（默认）',
+  WorldPresence.high: '世界活着',
 };
 
 const Map<AgencyStrategy, String> kAgencyLabels = <AgencyStrategy, String>{

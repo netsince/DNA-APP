@@ -6,8 +6,14 @@ import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:dna/theme/font_scale.dart';
 import 'package:dna/theme/app_palette.dart';
 import 'package:dna/theme/tokens.dart';
+import 'package:dna/widgets/glass_quality.dart';
+import 'package:dna/services/desktop_extras.dart';
+import 'package:dna/pages/splash/splash_variant.dart';
+import 'package:dna/services/perf_mode.dart';
 
 import '../../services/app_icon_service.dart';
+import '../../services/image_pick_capability.dart';
+import '../../services/image_storage.dart';
 import '../../state/app_controller.dart';
 import 'package:dna/widgets/fit_text.dart';
 import 'package:dna/widgets/setting_section.dart';
@@ -59,6 +65,7 @@ class _AppearanceDisplayPageState extends State<AppearanceDisplayPage> {
   // ---- 聊天界面 ----
   int _chatMaskStrength = 75;
   int _chatBubbleOpacity = 100;
+  String _chatBackgroundRef = '';
   bool _halfScreenChat = false;
   bool _dynamicHalfScreen = false;
   bool _showMessageAvatar = true;
@@ -93,12 +100,70 @@ class _AppearanceDisplayPageState extends State<AppearanceDisplayPage> {
 
     _chatMaskStrength = s.chatMaskStrength;
     _chatBubbleOpacity = s.chatBubbleOpacity;
+    _chatBackgroundRef = s.chatBackgroundRef;
     _halfScreenChat = s.halfScreenChat;
     _dynamicHalfScreen = s.dynamicHalfScreen;
     _showMessageAvatar = s.showMessageAvatar;
     _showMessageRetry = s.showMessageRetry;
     _showMessageCopy = s.showMessageCopy;
     _showMessageContinue = s.showMessageContinue;
+  }
+
+  /// 选一张本地图片作为聊天背景：存进 ImageStorage，写设置，删掉旧图。
+  Future<void> _pickChatBackground() async {
+    final PickedImage? picked = await const DefaultImagePickCapability()
+        .pickAndCrop(context, aspect: null);
+    if (picked == null) {
+      return;
+    }
+    final String ref = await ImageStorage.instance.saveBytes(
+      taId: '__app__',
+      slot: 'chat_bg',
+      bytes: picked.bytes,
+      ext: picked.extension,
+    );
+    final String old = _chatBackgroundRef;
+    if (old.isNotEmpty && old != ref) {
+      await ImageStorage.instance.delete(old);
+    }
+    await widget.controller.saveChatBackgroundRef(ref);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _chatBackgroundRef = ref);
+  }
+
+  /// 恢复跟随角色卡立绘。
+  Future<void> _clearChatBackground() async {
+    final String old = _chatBackgroundRef;
+    await widget.controller.saveChatBackgroundRef('');
+    if (old.isNotEmpty) {
+      await ImageStorage.instance.delete(old);
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _chatBackgroundRef = '');
+  }
+
+  /// 当前自定义背景的缩略图；未设置或读不到文件时返回 null。
+  Widget? _chatBackgroundThumb() {
+    final ImageProvider? provider =
+        ImageStorage.instance.providerForRef(_chatBackgroundRef);
+    if (provider == null) {
+      return null;
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: 72,
+        height: 48,
+        child: Image(
+          image: ResizeImage(provider, width: 256, height: 256),
+          fit: BoxFit.cover,
+        ),
+      ),
+    );
   }
 
   AppIconOption get _currentIcon {
@@ -378,6 +443,157 @@ class _AppearanceDisplayPageState extends State<AppearanceDisplayPage> {
       body: ListView(
         padding: AppInsets.page,
         children: <Widget>[
+          // ===== 0. 玻璃画质 =====
+          SettingSection(
+            title: '玻璃画质',
+            icon: Icons.blur_on_outlined,
+            children: <Widget>[
+              FitText(
+                '高 = 真实折射（采样后景 + 七通道色散），中 = 几何高光，关 = 平底。'
+                '「高」固定约 15fps 抓一次后景，滑动长列表时可能掉帧，卡就切到「中」。',
+                style: ts.bodySmall?.copyWith(color: cs.outline),
+              ),
+              AppSpacing.hXs,
+              AnimatedBuilder(
+                animation: GlassQualityStore.instance,
+                builder: (BuildContext context, _) {
+                  final GlassQuality current = GlassQualityStore.instance.value;
+                  return SegmentedButton<GlassQuality>(
+                    segments: GlassQuality.values
+                        .map((GlassQuality q) => ButtonSegment<GlassQuality>(
+                              value: q,
+                              label: FitText(q.label),
+                            ))
+                        .toList(),
+                    selected: <GlassQuality>{current},
+                    onSelectionChanged: (Set<GlassQuality> next) {
+                      if (next.isNotEmpty) {
+                        GlassQualityStore.instance.set(next.first);
+                      }
+                    },
+                  );
+                },
+              ),
+          // ===== 0.1 玻璃质感 =====
+          SettingSection(
+            title: '玻璃质感',
+            icon: Icons.texture_outlined,
+            children: <Widget>[
+              FitText(
+                '高透 = 几乎不压暗，透出底色；标准 = 轻微磨砂；磨砂 = 明显雾面；关闭 = 不透明纯色。',
+                style: ts.bodySmall?.copyWith(color: cs.outline),
+              ),
+              AppSpacing.hXs,
+              AnimatedBuilder(
+                animation: GlassQualityStore.instance,
+                builder: (BuildContext context, _) {
+                  final GlassTexture current = GlassQualityStore.instance.texture;
+                  return SegmentedButton<GlassTexture>(
+                    segments: GlassTexture.values
+                        .map((GlassTexture t) => ButtonSegment<GlassTexture>(
+                              value: t,
+                              label: FitText(t.label),
+                            ))
+                        .toList(),
+                    selected: <GlassTexture>{current},
+                    onSelectionChanged: (Set<GlassTexture> next) {
+                      if (next.isNotEmpty) {
+                        GlassQualityStore.instance.setTexture(next.first);
+                      }
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+          AppSpacing.hXs,
+              if (DesktopExtras.supported)
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: DesktopExtras.enabled,
+                  title: const FitText('桌面增强（Ctrl+Alt+D 唤回窗口）'),
+                  subtitle: const FitText('窗口被压到后台或最小化时，按 Ctrl+Alt+D 直接调出来。'),
+                  onChanged: (bool v) async {
+                    await DesktopExtras.set(v);
+                    setState(() {});
+                  },
+                ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                value: PerfMode.enabled,
+                title: const FitText('性能模式（老机器 / 低端机）'),
+                subtitle: const FitText('玻璃改成纯色卡片：不画高光、不做裁剪，最省资源'),
+                onChanged: (bool v) async {
+                  await PerfMode.set(v);
+                  setState(() {});
+                },
+              ),
+              AnimatedBuilder(
+                animation: GlassQualityStore.instance,
+                builder: (BuildContext context, _) {
+                  final double v = GlassQualityStore.instance.intensity;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: FitText('玻璃强度',
+                                style: ts.bodyMedium),
+                          ),
+                          FitText('${(v * 100).round()}%',
+                              style: ts.bodySmall?.copyWith(color: cs.primary)),
+                        ],
+                      ),
+                      Slider(
+                        value: v,
+                        min: 0.5,
+                        max: 1.5,
+                        divisions: 10,
+                        onChanged: (double next) =>
+                            GlassQualityStore.instance.setIntensity(next),
+                      ),
+                      FitText(
+                        '只影响折射位移、色散与边缘光；图片多的会话里觉得花就往下调。',
+                        style: ts.bodySmall?.copyWith(color: cs.outline),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+
+          // ===== 0.5 开场动画 =====
+          SettingSection(
+            title: '开场动画',
+            icon: Icons.movie_outlined,
+            children: <Widget>[
+              FitText(
+                '选一个启动时播放的动画；点屏幕可跳过。',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+              AppSpacing.hSm,
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: <Widget>[
+                  for (final SplashVariant v in SplashVariant.all)
+                    ChoiceChip(
+                      label: FitText(v.label),
+                      selected: SplashVariant.selectedId == v.id,
+                      onSelected: (bool _) async {
+                        await SplashVariant.set(v.id);
+                        setState(() {});
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+
           // ===== 1. 明暗与配色 =====
           SettingSection(
             title: '明暗与配色',
@@ -584,6 +800,41 @@ class _AppearanceDisplayPageState extends State<AppearanceDisplayPage> {
                 selected: <String>{_chatInputStyle},
                 onSelectionChanged: (Set<String> val) =>
                     _selectChatInputStyle(val.first),
+              ),
+              AppSpacing.hLg,
+              FitText(
+                '应用背景图',
+                style: ts.bodyLarge?.copyWith(fontWeight: AppWeight.medium),
+              ),
+              AppSpacing.hXs,
+              FitText(
+                _chatBackgroundRef.isEmpty
+                    ? '所有页面共用这一张背景。没选图时走内置渐变；选了图，页面上的玻璃卡片会实时把这张图糊掉一部分。'
+                    : '当前用的是你自己的图，全部页面共用；玻璃会模糊它，边缘留着厚度。',
+                style: ts.bodySmall?.copyWith(color: cs.outline),
+              ),
+              AppSpacing.hXs,
+              Row(
+                children: <Widget>[
+                  if (_chatBackgroundThumb() != null) ...<Widget>[
+                    _chatBackgroundThumb()!,
+                    AppSpacing.hSm,
+                  ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickChatBackground,
+                      icon: const Icon(Icons.image_outlined, size: 18),
+                      label: const FitText('从相册选择'),
+                    ),
+                  ),
+                  if (_chatBackgroundRef.isNotEmpty) ...<Widget>[
+                    AppSpacing.hXs,
+                    TextButton(
+                      onPressed: _clearChatBackground,
+                      child: const FitText('恢复默认'),
+                    ),
+                  ],
+                ],
               ),
               AppSpacing.hLg,
               FitText(

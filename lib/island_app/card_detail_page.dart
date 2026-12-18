@@ -270,6 +270,9 @@ typedef ClipboardWriter = Future<void> Function(String text);
 /// 切换角色卡隐藏状态；返回切换后的 is_hidden。仅作者可用。
 typedef CardHider = Future<bool> Function(String cardId);
 
+/// 删除（撤回）自己的角色卡；仅作者可用。
+typedef CardDeleter = Future<void> Function(String cardId);
+
 /// 内置角色卡详情页：点击首页角色卡后打开的内置页面（而非外链网页）。
 ///
 /// 布局参考网页版 `user/card_detail.html`：
@@ -297,6 +300,7 @@ class CardDetailPage extends StatefulWidget {
     this.isLoggedIn,
     this.isOwner,
     this.cardHider,
+    this.cardDeleter,
   });
 
   final String cardId;
@@ -340,6 +344,9 @@ class CardDetailPage extends StatefulWidget {
   /// 切换隐藏状态回调；为 null 时使用 [ApiClient.instance.toggleCardHidden]。
   final CardHider? cardHider;
 
+  /// 删除（撤回）角色卡回调；为 null 时使用 [ApiClient.instance.deleteCard]。
+  final CardDeleter? cardDeleter;
+
   /// 是否已登录；为 null 时读取 [AuthSession.instance.isLoggedIn]。
   final bool? isLoggedIn;
 
@@ -363,6 +370,9 @@ class _CardDetailPageState extends State<CardDetailPage> {
 
   /// 切换隐藏状态进行中（菜单项禁用态）。
   bool _hiding = false;
+
+  /// 删除（撤回）角色卡进行中（菜单项禁用态）。
+  bool _deleting = false;
 
   /// 关注作者进行中。
   bool _followBusy = false;
@@ -575,6 +585,49 @@ class _CardDetailPageState extends State<CardDetailPage> {
       _showSnack('操作失败，请重试');
     } finally {
       if (mounted) setState(() => _hiding = false);
+    }
+  }
+
+  /// 删除（撤回）自己的角色卡：二次确认 → DELETE，成功后退出详情页。
+  Future<void> _deleteCard() async {
+    if (!_loggedIn) {
+      _showSnack('请先登录后再操作');
+      return;
+    }
+    if (_deleting) return;
+    final scheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这张角色卡？'),
+        content: Text('「${_detail?.name ?? ''}」删除后其他人就看不到了，评论区一并隐藏。'
+            '已下载过的人不受影响；删除后应用内不能恢复。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: scheme.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      final deleter = widget.cardDeleter ?? ApiClient.instance.deleteCard;
+      await deleter(widget.cardId);
+      if (!mounted) return;
+      _showSnack('已删除角色卡');
+      Navigator.of(context).maybePop(true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('删除失败：$e');
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
@@ -822,6 +875,7 @@ class _CardDetailPageState extends State<CardDetailPage> {
               tooltip: '更多',
               onSelected: (v) {
                 if (v == 'toggle_hidden') _toggleHidden();
+                if (v == 'delete_card') _deleteCard();
                 if (v == 'copy_link') _copyCardLink();
                 if (v == 'import_ta') _importCard();
                 if (v == 'copy_card') _copyCard();
@@ -843,6 +897,19 @@ class _CardDetailPageState extends State<CardDetailPage> {
                         ),
                         const SizedBox(width: 12),
                         Text(_detail!.isHidden ? '取消隐藏' : '隐藏'),
+                      ],
+                    ),
+                  ),
+                if (_owner)
+                  PopupMenuItem<String>(
+                    value: 'delete_card',
+                    enabled: !_deleting,
+                    child: Row(
+                      children: <Widget>[
+                        Icon(Icons.delete_outline,
+                            size: 20, color: scheme.error),
+                        const SizedBox(width: 12),
+                        Text('删除', style: TextStyle(color: scheme.error)),
                       ],
                     ),
                   ),
