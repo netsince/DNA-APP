@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'main.dart';
 import 'models/app_settings.dart';
+import 'theme/app_localizations.dart';
 import 'pages/splash/splash_animations.dart';
 import 'pages/splash_page.dart';
 import 'services/app_icon_service.dart';
@@ -158,6 +159,8 @@ class _BootstrapAppState extends State<BootstrapApp> {
     final Widget splash = MaterialApp(
       key: const ValueKey<String>('splash'),
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: kLocalizationsDelegates,
+      supportedLocales: kSupportedLocales,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: AppColors.seed),
