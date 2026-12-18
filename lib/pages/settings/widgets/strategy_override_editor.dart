@@ -29,10 +29,12 @@ class StrategyOverrideEditor extends StatefulWidget {
   final ValueChanged<StrategyDetails?> onChanged;
 
   @override
-  State<StrategyOverrideEditor> createState() => _StrategyOverrideEditorState();
+  State<StrategyOverrideEditor> createState() => StrategyOverrideEditorState();
 }
 
-class _StrategyOverrideEditorState extends State<StrategyOverrideEditor> {
+/// 公开 State：外层（角色卡 / 世界卡编辑器）在取件前要能把「正在编辑但还没提交」
+/// 的文字一并拿走，所以需要一个能从外面拿到的方法。
+class StrategyOverrideEditorState extends State<StrategyOverrideEditor> {
   final TextEditingController _structureGoal = TextEditingController();
   final TextEditingController _revealMax = TextEditingController();
   final TextEditingController _ambientTime = TextEditingController();
@@ -45,20 +47,50 @@ class _StrategyOverrideEditorState extends State<StrategyOverrideEditor> {
   final TextEditingController _motifName = TextEditingController();
   final TextEditingController _motifEvery = TextEditingController();
 
-  StrategyDetails get _d => widget.value ?? const StrategyDetails();
+  /// 编辑器自己的**权威副本**。
+  ///
+  /// 不能直接用 `widget.value`：父级的 setState 要等下一次 build 才会把新值传回来，
+  /// 而「刚提交完文本、紧接着用户又点了选项」就发生在这同一个帧里 —— 那时
+  /// `widget.value` 还是旧的，用它做 `copyWith` 会把刚提交的文字冲掉。
+  StrategyDetails _current = const StrategyDetails();
+
+  StrategyDetails get _d => _current;
 
   @override
   void initState() {
     super.initState();
+    _current = widget.value ?? const StrategyDetails();
     _syncTextFields();
   }
 
   @override
   void didUpdateWidget(covariant StrategyOverrideEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
+    if (!identical(oldWidget.value, widget.value)) {
+      _current = widget.value ?? const StrategyDetails();
       _syncTextFields();
     }
+  }
+
+  /// 把「框里已经打完、但还没提交」的文字合成一份最新的覆盖值。
+  ///
+  /// 外层点保存时调它，避免「打完字直接点保存」丢掉这一段（尤其是手机上，
+  /// 失焦提交不一定先于保存发生）。全部为空时返回 null，保持「未设置」语义。
+  StrategyDetails? currentDetails() {
+    final StrategyDetails next = _d.copyWith(
+      structureGoal: _parseText(_structureGoal.text),
+      revealMaxPerTurn: _parseInt(_revealMax.text),
+      ambientTime: _parseText(_ambientTime.text),
+      ambientWeather: _parseText(_ambientWeather.text),
+      npcMax: _parseInt(_npcMax.text),
+      addressValue: _parseText(_addressValue.text),
+      catchphrases: _splitOrNull(_catchphrases.text),
+      anchorTraits: _splitOrNull(_anchorTraits.text),
+      anchorVoiceSample: _parseText(_voiceSample.text),
+      motifName: _parseText(_motifName.text),
+      motifEveryN: _parseInt(_motifEvery.text),
+    );
+    return next.isEmpty ? null : next;
   }
 
   @override
@@ -81,23 +113,38 @@ class _StrategyOverrideEditorState extends State<StrategyOverrideEditor> {
     super.dispose();
   }
 
+  /// 用当前值回填输入框。
+  ///
+  /// **只在内容真的不同才写**：`controller.text = 相同的字符串` 也会把光标
+  /// 打回开头，边打字边弹配置时看起来就像「框自己跳了」。
   void _syncTextFields() {
     final StrategyDetails d = _d;
-    _structureGoal.text = d.structureGoal ?? '';
-    _revealMax.text = d.revealMaxPerTurn?.toString() ?? '';
-    _ambientTime.text = d.ambientTime ?? '';
-    _ambientWeather.text = d.ambientWeather ?? '';
-    _npcMax.text = d.npcMax?.toString() ?? '';
-    _addressValue.text = d.addressValue ?? '';
-    _catchphrases.text = (d.catchphrases ?? const <String>[]).join('，');
-    _anchorTraits.text = (d.anchorTraits ?? const <String>[]).join('，');
-    _voiceSample.text = d.anchorVoiceSample ?? '';
-    _motifName.text = d.motifName ?? '';
-    _motifEvery.text = d.motifEveryN?.toString() ?? '';
+    _setText(_structureGoal, d.structureGoal ?? '');
+    _setText(_revealMax, d.revealMaxPerTurn?.toString() ?? '');
+    _setText(_ambientTime, d.ambientTime ?? '');
+    _setText(_ambientWeather, d.ambientWeather ?? '');
+    _setText(_npcMax, d.npcMax?.toString() ?? '');
+    _setText(_addressValue, d.addressValue ?? '');
+    _setText(_catchphrases, (d.catchphrases ?? const <String>[]).join('，'));
+    _setText(_anchorTraits, (d.anchorTraits ?? const <String>[]).join('，'));
+    _setText(_voiceSample, d.anchorVoiceSample ?? '');
+    _setText(_motifName, d.motifName ?? '');
+    _setText(_motifEvery, d.motifEveryN?.toString() ?? '');
+  }
+
+  static void _setText(TextEditingController c, String value) {
+    if (c.text != value) c.text = value;
   }
 
   void _update(StrategyDetails next) {
+    _current = next;
     widget.onChanged(next.isEmpty ? null : next);
+  }
+
+  /// 逗号分隔的列表项：全空返回 null（＝未设置），而不是空列表。
+  List<String>? _splitOrNull(String raw) {
+    final List<String> parts = _split(raw);
+    return parts.isEmpty ? null : parts;
   }
 
   List<String> _split(String raw) {

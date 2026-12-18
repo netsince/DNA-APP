@@ -188,7 +188,17 @@ class StrategyTriSwitchRow extends StatelessWidget {
 }
 
 /// 单行/多行文本项：留空即「未设置」。
-class StrategyTextFieldRow extends StatelessWidget {
+///
+/// ## 为什么提交不只有 `onSubmitted` 一条路
+///
+/// 早先只在 `onSubmitted` 里提交，于是：
+///
+/// * 手机上打完字习惯「点空白收键盘」，那不是键盘动作键，**不会提交**；
+/// * 多行框（口吻样本）里回车是**换行**，`onSubmitted` 永远不触发。
+///
+/// 结果是「填了没用、保存不了」。现在补两条：失焦提交 + 点框外收焦点。
+/// 提交时机仍然只在「用户离开这个框」或按动作键时，不跟敲字绑（避免每按一键就落一次盘）。
+class StrategyTextFieldRow extends StatefulWidget {
   const StrategyTextFieldRow({
     super.key,
     required this.controller,
@@ -208,24 +218,90 @@ class StrategyTextFieldRow extends StatelessWidget {
 
   /// 行与行之间的下边距。默认 8；调用方自己已经用 `AppSpacing` 排布时传 0，
   /// 避免叠加出一段多余空白。
-  final double bottomSpacing;  final ValueChanged<String> onSubmitted;
+  final double bottomSpacing;
+
+  /// 文本提交回调。**失焦与按动作键走同一条路**，调用方只需要处理一种。
+  final ValueChanged<String> onSubmitted;
+
+  @override
+  State<StrategyTextFieldRow> createState() => _StrategyTextFieldRowState();
+}
+
+class _StrategyTextFieldRowState extends State<StrategyTextFieldRow> {
+  final FocusNode _focus = FocusNode();
+
+  late String _committed;
+
+  /// 上一次已经交出去的值。失焦时拿它比对，没改动就不重复提交。
+  ///
+  /// **必须在 initState 里赋值**：写成 `late String _committed = ...` 的话，
+  /// 初始化时机取决于「第一次读它是什么时候」，而第一次读通常就是失焦那一刻
+  /// ——那时框里已经有用户打的字了，`_committed` 会被初始化成同一个值，比对
+  /// 直接判「没变」，提交就永远不触发。
+
+  @override
+  void initState() {
+    super.initState();
+    _committed = widget.controller.text;
+    _focus.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant StrategyTextFieldRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _committed = widget.controller.text;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!_focus.hasFocus) {
+      _commitIfChanged();
+    }
+  }
+
+  /// 把框里当前文字交出去（没变就什么都不做）。
+  void _commitIfChanged() {
+    final String text = widget.controller.text;
+    if (text == _committed) return;
+    _committed = text;
+    widget.onSubmitted(text);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomSpacing),
+      padding: EdgeInsets.only(bottom: widget.bottomSpacing),
       child: TextField(
-        controller: controller,
-        keyboardType: numeric ? TextInputType.number : null,
+        focusNode: _focus,
+        controller: widget.controller,
+        keyboardType: widget.numeric ? TextInputType.number : null,
         minLines: 1,
-        maxLines: maxLines,
+        maxLines: widget.maxLines,
         decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
+          labelText: widget.label,
+          hintText: widget.hint,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
-        onSubmitted: onSubmitted,
+        // 点框外收焦点 → 随后的失焦就是一次提交。手机上这是最主要的提交方式。
+        onTapOutside: (PointerDownEvent _) {
+          // 先提交再收焦点：点别的选项时先把这段文字交出去，
+          // 否则那个选项会拿旧值覆盖掉刚打的字。
+          _commitIfChanged();
+          _focus.unfocus();
+        },
+        onSubmitted: (String v) {
+          _committed = v;
+          widget.onSubmitted(v);
+        },
       ),
     );
   }
