@@ -256,17 +256,29 @@ class AnthropicProvider extends LlmServiceBase {
       }
       final List<dynamic> content =
           decoded['content'] as List<dynamic>? ?? <dynamic>[];
-      final String text = content
+      String text = content
           .where((dynamic b) =>
               b is Map<String, dynamic> && b['type'] == 'text')
           .map((dynamic b) => (b as Map<String, dynamic>)['text'] as String? ?? '')
           .join();
+      bool usedReasoning = false;
+      if (text.trim().isEmpty) {
+        // 正文空、只有 thinking 块：与 OpenAI 兼容侧同一口径，回落而不是白跑。
+        text = content
+            .where((dynamic b) =>
+                b is Map<String, dynamic> && b['type'] == 'thinking')
+            .map((dynamic b) =>
+                (b as Map<String, dynamic>)['thinking'] as String? ?? '')
+            .join();
+        usedReasoning = text.trim().isNotEmpty;
+      }
       if (text.trim().isEmpty) {
         return const ChatCompletionResult(success: false, errorMessage: '返回内容为空。');
       }
       return ChatCompletionResult(
         success: true,
         content: text,
+        usedReasoning: usedReasoning,
         totalTokens:
             _sumAnthropicUsage(decoded['usage'] as Map<String, dynamic>?),
       );
