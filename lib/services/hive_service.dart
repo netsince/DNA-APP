@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:hive_flutter/hive_flutter.dart';
+import 'migration_backup.dart';
 import '../models/ta.dart';
 import '../models/user_identity.dart';
 import '../models/world.dart';
@@ -56,6 +57,11 @@ class HiveService {
 
   /// 1 = 下标键（历史格式）；2 = id 键 + 顺序表。
   static const int _schemaIdKeys = 2;
+  static const int _schemaLegacy = 1;
+
+  /// 「迁移中」标记（`Box<int>` 里的时间戳）：有它说明上次迁移没走完，
+  /// 下次启动要先用备份还原再重迁。
+  static const String _migratingPrefix = 'migrating.';
 
   static const String _orderTas = '$_orderPrefix$_tasBox';
   static const String _orderWorlds = '$_orderPrefix$_worldsBox';
@@ -83,9 +89,9 @@ class HiveService {
     await _ensureIdKeyed();
   }
 
-  /// 打开业务 box 前统一走这里：保证迁移已经跑过。
+  /// 打开业务 box 前统一走这里：保证迁移与自愈都已经跑过。
   ///
-  /// 不只在 [init] 里迁移，是因为测试与外部调用可能绕过 init；漏了迁移会出现
+  /// 不只在 [init] 里跑，是因为测试与外部调用可能绕过 init；漏掉就会出现
   /// 「下标键 + id 键」混在一起，读出来就是重复记录。
   Future<Box<String>> _openBox(String name) async {
     await _ensureIdKeyed();
@@ -94,57 +100,205 @@ class HiveService {
 
   Future<void> _ensureIdKeyed() => _migrated ??= _migrateAll();
 
+  static const List<(String, String)> _boxes = <(String, String)>[
+    (_tasBox, _orderTas),
+    (_worldsBox, _orderWorlds),
+    (_identitiesBox, _orderIdentities),
+    (_conversationsBox, _orderConversations),
+  ];
+
   Future<void> _migrateAll() async {
-    await _migrateBoxToIdKeys(_tasBox, _orderTas);
-    await _migrateBoxToIdKeys(_worldsBox, _orderWorlds);
-    await _migrateBoxToIdKeys(_identitiesBox, _orderIdentities);
-    await _migrateBoxToIdKeys(_conversationsBox, _orderConversations);
+    for (final (String box, String order) in _boxes) {
+      await _migrateBoxToIdKeys(box, order);
+    }
+    // 0.4.2 / 0.4.3 已经写过完成标记，但当时只迁了字符串键：
+    // 旧实现的 `box.add()` 留下的是**整数键**，会被 `whereType<String>()` 跳过，
+    // 混合键的 box 里还会被随后的 `clear()` 一起清掉（这就是数据丢失的根因）。
+    // 这里无条件再扫一遍，把仍在本地的整数键记录就地补写成 id 键。
+    for (final (String box, String order) in _boxes) {
+      await _healNonIdKeys(box, order);
+    }
   }
 
-  /// 把 [boxName] 从「下标键」迁到「id 键 + 顺序表」。已迁过就直接返回。
-  Future<void> _migrateBoxToIdKeys(String boxName, String orderKey) async {
-    final Box<int> meta = await Hive.openBox<int>(_metaBox);
-    if ((meta.get('$_schemaPrefix$boxName') ?? 1) >= _schemaIdKeys) {
-      return;
+  /// 一条待写入的记录：`key` 是最终写进 box 的键，`id` 是顺序表里的 id。
+  ///
+  /// 越界情况（记录里没有 id、或两条记录撞到同一个 id）都要保留数据，
+  /// 宁可让 UI 出现重复，也不能在迁移里丢东西。
+  ({String id, String value}) _entryOf(Object? key, String raw, Set<String> used) {
+    String id = '';
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final Object? rawId = decoded['id'];
+        if (rawId is String && rawId.isNotEmpty) id = rawId;
+      }
+    } catch (_) {
+      // 解不开的记录是坏数据：保留原键，宁可留着也不要静默丢掉用户的东西。
+      debugPrint('[hive] 迁移时遇到无法解析的记录，保留原键 $key');
     }
-    final Box<String> box = await Hive.openBox<String>(boxName);
+    if (id.isEmpty) {
+      id = key is String && key.isNotEmpty ? key : 'legacy_$key';
+    }
+    if (used.contains(id)) {
+      // 重复 id：换一个唯一键继续用，绝不合并/丢弃。
+      int n = 2;
+      while (used.contains('$id#dup$n')) {
+        n += 1;
+      }
+      debugPrint('[hive] 迁移时发现重复 id $id，改用 $id#dup$n');
+      id = '$id#dup$n';
+    }
+    used.add(id);
+    return (id: id, value: raw);
+  }
 
-    // 按原键顺序重建：那份顺序就是列表的默认显示顺序。
-    final Map<String, String> idKeyed = <String, String>{};
-    final List<String> order = <String>[];
-    for (final String key in box.keys.whereType<String>()) {
+  /// 读出 box 里的全部条目（**整数键也算**），按原键顺序。
+  List<({String id, String value})> _collectEntries(Box<String> box) {
+    final Set<String> used = <String>{};
+    final List<({String id, String value})> out = <({String id, String value})>[];
+    for (final Object? key in box.keys) {
       final String? raw = box.get(key);
       if (raw == null) continue;
-      String target = key;
-      try {
-        final Object? decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic>) {
-          final Object? id = decoded['id'];
-          if (id is String && id.isNotEmpty) {
-            target = id;
-          }
-        }
-      } catch (_) {
-        // 解不开的记录是坏数据：保留原键，宁可留着也不要静默丢掉用户的东西。
-        debugPrint('[hive] $boxName 迁移时遇到无法解析的记录，保留原键 $key');
+      out.add(_entryOf(key, raw, used));
+    }
+    return out;
+  }
+
+  String _backupFileName(String boxName) => 'migration_$boxName.json';
+
+  /// 迁移/自愈前把原始内容落一份备份。**只写一次**：最早那份才是原始状态。
+  Future<void> _backupBoxOnce(String boxName) async {
+    try {
+      final Box<String> box = await Hive.openBox<String>(boxName);
+      if (box.isEmpty) return;
+      final List<Map<String, String>> rows = <Map<String, String>>[];
+      for (final Object? key in box.keys) {
+        final String? raw = box.get(key);
+        if (raw == null) continue;
+        rows.add(<String, String>{'key': key.toString(), 'isInt': (key is int).toString(), 'value': raw});
       }
-      // 极端情况下的重复 id：保留先出现的，后出现的原样留在原键上。
-      if (idKeyed.containsKey(target)) {
-        debugPrint('[hive] $boxName 迁移时发现重复 id $target（原键 $key），保留先出现的那条');
-        continue;
+      await writeMigrationBackupIfAbsent(
+        _backupFileName(boxName),
+        jsonEncode(<String, Object>{'box': boxName, 'rows': rows}),
+      );
+    } catch (e) {
+      debugPrint('[hive] 迁移前备份 $boxName 失败：$e');
+    }
+  }
+
+  /// 用备份还原 box（只在上次迁移被打断时调用）。
+  ///
+  /// 还原是**合并**而不是覆盖：备份里的条目 + 当前 box 里备份没有的条目。
+  /// 因为中断后用户可能又写了新记录，直接覆盖会把它们也抹掉。
+  Future<void> _restoreFromBackup(String boxName) async {
+    try {
+      final String? raw = await readMigrationBackup(_backupFileName(boxName));
+      if (raw == null) return;
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final Object? rows = decoded['rows'];
+      if (rows is! List) return;
+
+      final Box<String> box = await Hive.openBox<String>(boxName);
+      final Set<String> present = <String>{for (final Object? k in box.keys) k.toString()};
+      for (final Object? row in rows) {
+        if (row is! Map) continue;
+        final Object? k = row['key'];
+        final Object? v = row['value'];
+        if (k == null || v is! String) continue;
+        final String keyText = k.toString();
+        if (present.contains(keyText)) continue;
+        final bool isInt = row['isInt'] == 'true';
+        await box.put(isInt ? int.tryParse(keyText) ?? keyText : keyText, v);
+        present.add(keyText);
       }
-      idKeyed[target] = raw;
-      order.add(target);
+      debugPrint('[hive] 已用迁移备份还原 $boxName');
+    } catch (e) {
+      debugPrint('[hive] 用备份还原 $boxName 失败：$e');
+    }
+  }
+
+  /// 把 [boxName] 从「下标/整数键」迁到「id 键 + 顺序表」。
+  ///
+  /// 安全性要求（0.4.4 重写）：
+  /// 1. 迁之前先备份原始内容，中途被打断下次启动能还原后重来；
+  /// 2. 整数键和字符串键**都要迁**（旧实现只认字符串键，整数键直接被 clear 掉）；
+  /// 3. 全程幂等：重复执行结果一致。
+  Future<void> _migrateBoxToIdKeys(String boxName, String orderKey) async {
+    final Box<int> meta = await Hive.openBox<int>(_metaBox);
+    final int state = meta.get('$_schemaPrefix$boxName') ?? _schemaLegacy;
+    if (state >= _schemaIdKeys) return;
+
+    final String migratingKey = '$_migratingPrefix$boxName';
+    if (meta.get(migratingKey) != null) {
+      // 上次迁移没走完，box 可能只剩半截：先还原，再从头迁。
+      await _restoreFromBackup(boxName);
+      await meta.delete(migratingKey);
     }
 
-    if (idKeyed.isNotEmpty) {
-      await box.clear();
-      for (final MapEntry<String, String> e in idKeyed.entries) {
-        await box.put(e.key, e.value);
+    await _backupBoxOnce(boxName);
+    await meta.put(migratingKey, DateTime.now().millisecondsSinceEpoch);
+
+    final Box<String> box = await Hive.openBox<String>(boxName);
+    final List<({String id, String value})> entries = _collectEntries(box);
+    await box.clear();
+    for (final ({String id, String value}) e in entries) {
+      await box.put(e.id, e.value);
+    }
+    await _writeOrder(orderKey, <String>[for (final ({String id, String value}) e in entries) e.id]);
+    await meta.put('$_schemaPrefix$boxName', _schemaIdKeys);
+    await meta.delete(migratingKey);
+  }
+
+  /// 自愈：把 box 里**不是 id 键**的记录就地补写成 id 键。
+  ///
+  /// 这是给「已经升到 0.4.2/0.4.3、数据被跳过」的用户用的：
+  /// 那些记录还留在本地，只是读不到。修完就能显示出来。
+  Future<void> _healNonIdKeys(String boxName, String orderKey) async {
+    final Box<String> box = await Hive.openBox<String>(boxName);
+    if (box.isEmpty) return;
+
+    bool needsHeal = false;
+    for (final Object? key in box.keys) {
+      final String? raw = box.get(key);
+      if (raw == null) continue;
+      if (key is! String) {
+        needsHeal = true;
+        break;
+      }
+      String id = '';
+      try {
+        final Object? decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final Object? rawId = decoded['id'];
+          if (rawId is String) id = rawId;
+        }
+      } catch (_) {}
+      if (id != key) {
+        needsHeal = true;
+        break;
       }
     }
-    await _writeOrder(orderKey, order);
-    await meta.put('$_schemaPrefix$boxName', _schemaIdKeys);
+    if (!needsHeal) return;
+
+    await _backupBoxOnce(boxName);
+    final List<String> oldOrder = await _readOrder(orderKey);
+    final List<({String id, String value})> entries = _collectEntries(box);
+    await box.clear();
+    for (final ({String id, String value}) e in entries) {
+      await box.put(e.id, e.value);
+    }
+
+    // 顺序：旧顺序里还活着的按原序在前，其余按读取顺序追加。
+    final Set<String> alive = <String>{for (final ({String id, String value}) e in entries) e.id};
+    final List<String> merged = <String>[
+      for (final String id in oldOrder)
+        if (alive.remove(id)) id,
+      for (final ({String id, String value}) e in entries)
+        if (alive.remove(e.id)) e.id,
+    ];
+    await _writeOrder(orderKey, merged);
+    debugPrint('[hive] $boxName 自愈完成：补写 ${entries.length} 条记录');
   }
 
   // ---------------- 顺序表 ----------------
@@ -176,9 +330,13 @@ class HiveService {
   }) async {
     final Box<String> box = await _openBox(boxName);
     final Map<String, String> byId = <String, String>{};
-    for (final String key in box.keys.whereType<String>()) {
+    // 键类型不做假设：自愈之后这里应该全是 id 键，但万一还有整数键
+    // （比如自愈被跳过的极端情况），也要读出来，不能让它变「看不见」。
+    final Set<String> usedIds = <String>{};
+    for (final Object? key in box.keys) {
       final String? raw = box.get(key);
-      if (raw != null) byId[key] = raw;
+      if (raw == null) continue;
+      byId[_entryOf(key, raw, usedIds).id] = raw;
     }
 
     final List<String> order = await _readOrder(orderKey);
