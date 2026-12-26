@@ -9,7 +9,14 @@ abstract class PlatformCapabilities {
 
 
   /// 端侧语音合成（ChatTTS + onnxruntime）。
-  static bool get ttsSupported => !kIsWeb;
+  ///
+  /// iOS 暂时关闭：onnxruntime 的 Flutter 插件（1.4.1）把 iOS 依赖钉死在
+  /// onnxruntime-objc 1.15.1，而官方 pod 归档地址已 404；1.18+ 换到的
+  /// download.onnxruntime.ai 证书又对不上主机名（curl 60）。没有可用的 iOS
+  /// 二进制，开着入口只会点开就崩，所以这里先关掉；等语音迁到支持 iOS 的
+  /// ZipVoice / sherpa_onnx 后再打开。
+  static bool get ttsSupported =>
+      !kIsWeb && defaultTargetPlatform != TargetPlatform.iOS;
 
   /// 生物识别 / 设备凭证认证（local_auth）。
   static bool get biometricAuthSupported => !kIsWeb;

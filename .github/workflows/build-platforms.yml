@@ -189,6 +189,15 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      # onnxruntime 的 iOS 依赖已经拿不到了（旧归档 404、新域名证书对不上）；
+      # iOS 端暂时关掉语音合成，所以把 pod 依赖删掉让 pod install 能过。
+      # 详见 build.yml 同一段注释。
+      - name: Drop unavailable onnxruntime iOS pod
+        run: |
+          SPEC=$(find "$HOME/.pub-cache/hosted" -path '*onnxruntime-*/ios/onnxruntime.podspec' | head -1)
+          echo "spec: $SPEC"
+          sed -i '' "/onnxruntime-objc/d" "$SPEC"
+          grep dependency "$SPEC"
       - name: Build iOS (no codesign)
         run: flutter build ios --release --no-codesign
       - name: Package unsigned IPA
