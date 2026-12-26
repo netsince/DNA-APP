@@ -15,6 +15,7 @@ on:
           - linux
           - windows
           - macos
+          - ios
 
 permissions:
   contents: read
@@ -22,6 +23,8 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.platform }})
+    # 让 platform 输入真正起作用：之前传什么都不影响，永远全建。
+    if: inputs.platform == 'all' || inputs.platform == matrix.platform
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -42,6 +45,10 @@ jobs:
           - platform: macos
             runner: macos-latest
             artifact: macos
+          # iOS：只出**未签名** IPA（用户自备证书用轻松签 / 全能签一类工具本地签名）
+          - platform: ios
+            runner: macos-latest
+            artifact: ios
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -93,6 +100,12 @@ jobs:
         if: matrix.platform == 'web'
         run: flutter build web --release
 
+      # iOS 未签名包：不需要任何 Apple 凭据，产出的 IPA 交给用户用签名工具自签。
+      # 只能用 release（AOT arm64）；debug 的 get-task-allow / JIT 签名工具和真机都不认。
+      - name: Build iOS (no codesign)
+        if: matrix.platform == 'ios'
+        run: flutter build ios --release --no-codesign
+
       - name: Package & Upload Artifact (Android)
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v4
@@ -127,3 +140,20 @@ jobs:
         with:
           name: web
           path: build/web/**
+
+      # IPA 的标准结构是 zip 里一个 Payload/Runner.app。
+      - name: Package unsigned IPA
+        if: matrix.platform == 'ios'
+        run: |
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry dna-ios-arm64-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh dna-ios-arm64-unsigned.ipa
+
+      - name: Upload Artifact (iOS)
+        if: matrix.platform == 'ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: dna-ios-arm64-unsigned.ipa

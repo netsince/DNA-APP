@@ -170,3 +170,39 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: false
           files: dna-web-${{ inputs.type }}.zip
+
+  # iOS 未签名 IPA（不需要任何 Apple 凭据）。
+  #
+  # 与 release.yml 里那个「有签名」的 ios job 互为补充：
+  #   - 配了签名 Secret → 那边额外产出正式签名 IPA；
+  #   - 没配 → 这里仍然产出**未签名** IPA，用户用自备证书在签名工具里本地签。
+  # 只在 release 类型构建：debug 的 get-task-allow / JIT 对自签没有意义。
+  ios-unsigned:
+    name: Build iOS arm64 (unsigned, release)
+    if: inputs.type == 'release'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry dna-ios-arm64-unsigned-release.ipa Payload
+          rm -rf Payload
+          ls -lh dna-ios-arm64-unsigned-release.ipa
+      - name: Upload iOS IPA (unsigned)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
+          overwrite_files: true
+          fail_on_unmatched_files: false
+          files: dna-ios-arm64-unsigned-release.ipa
+
