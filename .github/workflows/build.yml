@@ -21,34 +21,34 @@ permissions:
   contents: read
 
 jobs:
+  # 动态矩阵：让 platform 输入真正起作用（之前传什么都不影响，永远全建）。
+  # 不能在 job 级 if 里用 matrix —— 解析期就报 Unrecognized named-value。
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        run: |
+          if [ "${{ inputs.platform }}" = "all" ]; then
+            echo 'matrix={"include":[{"platform":"android","runner":"ubuntu-latest","artifact":"android"},{"platform":"web","runner":"ubuntu-latest","artifact":"web"},{"platform":"linux","runner":"ubuntu-latest","artifact":"linux"},{"platform":"windows","runner":"windows-latest","artifact":"windows"},{"platform":"macos","runner":"macos-latest","artifact":"macos"},{"platform":"ios","runner":"macos-latest","artifact":"ios"}]}' >> "$GITHUB_OUTPUT"
+          else
+            case "${{ inputs.platform }}" in
+              web|linux|android) R=ubuntu-latest ;;
+              windows) R=windows-latest ;;
+              macos|ios) R=macos-latest ;;
+              *) echo "unknown platform"; exit 1 ;;
+            esac
+            echo "matrix={\"include\":[{\"platform\":\"${{ inputs.platform }}\",\"runner\":\"$R\",\"artifact\":\"${{ inputs.platform }}\"}]}" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.platform }})
-    # 让 platform 输入真正起作用：之前传什么都不影响，永远全建。
-    if: inputs.platform == 'all' || inputs.platform == matrix.platform
+    needs: prepare
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: android
-            runner: ubuntu-latest
-            artifact: android
-          - platform: web
-            runner: ubuntu-latest
-            artifact: web
-          - platform: linux
-            runner: ubuntu-latest
-            artifact: linux
-          - platform: windows
-            runner: windows-latest
-            artifact: windows
-          - platform: macos
-            runner: macos-latest
-            artifact: macos
-          # iOS：只出**未签名** IPA（用户自备证书用轻松签 / 全能签一类工具本地签名）
-          - platform: ios
-            runner: macos-latest
-            artifact: ios
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
