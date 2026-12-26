@@ -15,33 +15,40 @@ on:
           - linux
           - windows
           - macos
+          - ios
 
 permissions:
   contents: read
 
 jobs:
+  # 动态矩阵：让 platform 输入真正起作用（之前传什么都不影响，永远全建）。
+  # 不能在 job 级 if 里用 matrix —— 解析期就报 Unrecognized named-value。
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        run: |
+          if [ "${{ inputs.platform }}" = "all" ]; then
+            echo 'matrix={"include":[{"platform":"android","runner":"ubuntu-latest","artifact":"android"},{"platform":"web","runner":"ubuntu-latest","artifact":"web"},{"platform":"linux","runner":"ubuntu-latest","artifact":"linux"},{"platform":"windows","runner":"windows-latest","artifact":"windows"},{"platform":"macos","runner":"macos-latest","artifact":"macos"},{"platform":"ios","runner":"macos-latest","artifact":"ios"}]}' >> "$GITHUB_OUTPUT"
+          else
+            case "${{ inputs.platform }}" in
+              web|linux|android) R=ubuntu-latest ;;
+              windows) R=windows-latest ;;
+              macos|ios) R=macos-latest ;;
+              *) echo "unknown platform"; exit 1 ;;
+            esac
+            echo "matrix={\"include\":[{\"platform\":\"${{ inputs.platform }}\",\"runner\":\"$R\",\"artifact\":\"${{ inputs.platform }}\"}]}" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.platform }})
+    needs: prepare
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: android
-            runner: ubuntu-latest
-            artifact: android
-          - platform: web
-            runner: ubuntu-latest
-            artifact: web
-          - platform: linux
-            runner: ubuntu-latest
-            artifact: linux
-          - platform: windows
-            runner: windows-latest
-            artifact: windows
-          - platform: macos
-            runner: macos-latest
-            artifact: macos
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -93,6 +100,24 @@ jobs:
         if: matrix.platform == 'web'
         run: flutter build web --release
 
+      # iOS 未签名包：不需要任何 Apple 凭据，产出的 IPA 交给用户用签名工具自签。
+      # 只能用 release（AOT arm64）；debug 的 get-task-allow / JIT 签名工具和真机都不认。
+      # onnxruntime 的 iOS 依赖已经拿不到了：插件钉死在 onnxruntime-objc 1.15.1，
+      # 旧归档地址 404；新域名 download.onnxruntime.ai 的证书对不上主机名（curl 60）。
+      # iOS 端暂时关掉语音合成（PlatformCapabilities.ttsSupported = false），
+      # 所以这里直接把 pod 依赖删掉，让 pod install 能过。
+      - name: Drop unavailable onnxruntime iOS pod
+        if: matrix.platform == 'ios'
+        run: |
+          SPEC=$(find "$HOME/.pub-cache/hosted" -path '*onnxruntime-*/ios/onnxruntime.podspec' | head -1)
+          echo "spec: $SPEC"
+          sed -i '' "/onnxruntime-objc/d" "$SPEC"
+          grep dependency "$SPEC"
+
+      - name: Build iOS (no codesign)
+        if: matrix.platform == 'ios'
+        run: flutter build ios --release --no-codesign
+
       - name: Package & Upload Artifact (Android)
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v4
@@ -127,3 +152,20 @@ jobs:
         with:
           name: web
           path: build/web/**
+
+      # IPA 的标准结构是 zip 里一个 Payload/Runner.app。
+      - name: Package unsigned IPA
+        if: matrix.platform == 'ios'
+        run: |
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry dna-ios-arm64-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh dna-ios-arm64-unsigned.ipa
+
+      - name: Upload Artifact (iOS)
+        if: matrix.platform == 'ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: dna-ios-arm64-unsigned.ipa
