@@ -102,6 +102,17 @@ jobs:
 
       # iOS 未签名包：不需要任何 Apple 凭据，产出的 IPA 交给用户用签名工具自签。
       # 只能用 release（AOT arm64）；debug 的 get-task-allow / JIT 签名工具和真机都不认。
+      # onnxruntime 的 Flutter 插件（1.4.1）把 iOS 依赖钉死在 onnxruntime-objc 1.15.1，
+      # 而那个版本的 pod 归档地址（onnxruntimepackages.z14.web.core.windows.net）已经 404。
+      # 官方从 1.22.0 起换到了 download.onnxruntime.ai，这里把依赖改到新版本。
+      - name: Patch onnxruntime pod dependency
+        if: matrix.platform == 'ios'
+        run: |
+          SPEC=$(find "$HOME/.pub-cache/hosted" -path '*onnxruntime-*/ios/onnxruntime.podspec' | head -1)
+          echo "spec: $SPEC"
+          sed -i '' "s/s.dependency 'onnxruntime-objc', '1.15.1'/s.dependency 'onnxruntime-objc', '1.22.0'/" "$SPEC"
+          grep dependency "$SPEC"
+
       - name: Build iOS (no codesign)
         if: matrix.platform == 'ios'
         run: flutter build ios --release --no-codesign
