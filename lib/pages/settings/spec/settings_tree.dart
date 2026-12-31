@@ -42,6 +42,7 @@ import '../free_image_settings_spec.dart';
 import '../sampler_settings_spec.dart';
 import '../security_settings_spec.dart';
 import '../storage_settings_page.dart';
+import '../story_time_spec.dart';
 import '../tts_settings_spec.dart';
 import '../update_settings_spec.dart';
 
@@ -129,6 +130,7 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
   conversationSendEntry,
   conversationSortEntry,
   conversationSummaryEntry,
+  storyTimeEntry,
   ttsEntry,
   bgmEntry,
   appearanceEntry,

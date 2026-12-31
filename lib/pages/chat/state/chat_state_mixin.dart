@@ -84,6 +84,12 @@ mixin ChatStateMixin on State<ChatSurface>, WidgetsBindingObserver {
   
   World? get _world => widget.controller.getWorldById(_conversation.worldId);
 
+  /// 剧情时间是否生效：会话级覆盖优先，没覆盖就跟随设置里的全局开关。
+  bool get _storyTimeEnabled => storyTimeEffective(
+        conversationOverride: _conversation.storyTimeEnabled,
+        globalSetting: widget.controller.settings.storyTimeEnabled,
+      );
+
   Future<void> _ensureOpeningMessage();
   Future<void> _loadAccent();
   void _scrollToBottom();

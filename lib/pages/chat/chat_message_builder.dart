@@ -239,6 +239,7 @@ class ChatMessageBuilder {
     String? authorNote,
     int authorNoteInterval = 0,
     String? loreText,
+    String? storyTimeText,
     Map<String, String> imageDataUrls = const <String, String>{},
   }) {
     // 缓存友好布局：静态 system prompt 在前，摘要随后，历史按追加顺序排列，
@@ -276,6 +277,10 @@ class ChatMessageBuilder {
     // 动态尾部：Lorebook 激活词条（按需注入，不污染前缀）。
     if (loreText != null && loreText.trim().isNotEmpty) {
       payload.add(<String, dynamic>{'role': 'system', 'content': loreText.trim()});
+    }
+    // 动态尾部：剧情时间（每轮都变，不能进静态前缀）。
+    if (storyTimeText != null && storyTimeText.trim().isNotEmpty) {
+      payload.add(<String, dynamic>{'role': 'system', 'content': storyTimeText.trim()});
     }
     // 动态尾部：作者注释 Author's Note。interval > 0 时以固定位置注入，
     // 避免深度注入导致历史中部前缀不稳定。
