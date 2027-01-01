@@ -375,7 +375,13 @@ class _DataSettingsPageState extends State<DataSettingsPage> {
                 children: <Widget>[
                   SettingSwitch(
                     title: '每日自动备份',
-                    subtitle: kIsWeb ? '当前平台不支持' : '保留最近 5 天的备份',
+                    subtitle: kIsWeb
+                        ? '当前平台不支持'
+                        : Platform.isIOS
+                        ? '「文件」App · 保留最近 5 天的备份'
+                        : Platform.isAndroid
+                        ? '下载/DNA · 保留最近 5 天的备份'
+                        : '下载目录 · 保留最近 5 天的备份',
                     value: _autoBackup,
                     enabled: !kIsWeb,
                     onChanged: (bool v) {

@@ -709,6 +709,19 @@ class StorageUsageService {
       );
     }
 
+    // 5b) 每日自动备份。Android 会搬到公共下载目录、本地不留；iOS / 桌面留在
+    //     这里，最多 5 份，但备份动辄几百 MB，不统计的话用户会觉得空间对不上。
+    for (final (String rel, int bytes) in await _listFiles(
+      path.join(documentsPath, 'dna_auto_backups'),
+    )) {
+      builder.addFileItem(
+        StorageCategory.other,
+        rel,
+        bytes,
+        note: texts.backupsNote(),
+      );
+    }
+
     // 6) 已移除的语音输入留下的模型目录（老版本升级上来可能还在）。
     final List<(String, int)> legacyModels = await _listFiles(
       path.join(documentsPath, 'sherpa_models'),
