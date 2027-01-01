@@ -10,27 +10,24 @@
 ///    搜索定位、测试断言、埋点都用它，跟文案无关。
 /// 3. 显示文案只参与搜索匹配，不参与任何身份判断。
 ///
-/// ## 迁移状态
-///
-/// * 已转成字段声明（[FieldsEntry]）：外观与聊天界面、回复与发送、剧情摘要与
-///   上下文、消息与高级、安全与隐私。
-/// * 仍是手写页面（[CustomEntry]）：AI 服务、提示词策略、语音合成、语音输入、
-///   备份还原、社区两项、关于、开发者选项。
-/// * 不在设置主页出现、但同样由声明驱动：[settingsDetachedEntries]
-///   （从开发者选项/命令进入的页面）。
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:dna/pages/settings/server_settings_body.dart';
 import 'package:dna/pages/settings/sponsor_body.dart';
+
 import '../../../models/app_settings.dart';
 import '../../../state/app_controller.dart';
 import 'settings_spec.dart';
+import '../../../utils/platform_capabilities.dart';
 
 import '../about_page.dart';
+import '../settings_catalog.dart';
 import '../advanced_settings_page.dart';
 import '../ai_service_settings_page.dart';
+import '../ai_service_more_page.dart';
+import '../prompt_strategy_advanced_page.dart';
 import '../appearance_display_spec.dart';
 import '../conversation_advanced_settings_spec.dart';
 import '../conversation_prompt_strategy_page.dart';
@@ -48,15 +45,10 @@ import '../update_settings_spec.dart';
 
 /// 全部设置分组，**列表顺序即界面顺序**。
 ///
-/// 2026-11 评审：分组数从 8 收到 5。四条原则——
-/// 1. 组名只做分类，不复述组内条目名（旧版「AI 接入 → AI 服务与模型」同义反复）；
-/// 2. 单入口不单独成组（原「记忆与上下文」「界面与显示」「关于」各自只有 1 项）；
-/// 3. 归类按「用户会怎么找」，不是按页面文件怎么分（记忆并入聊天、语音并入显示与声音）；
-/// 4. 低频的社区与关于合成一组，放在最后。
 const List<SettingsGroupSpec> settingsGroups = <SettingsGroupSpec>[
   SettingsGroupSpec(
     id: SettingsGroupId.ai,
-    title: 'AI 与模型',
+    title: 'AI 与对话',
     icon: Icons.memory,
   ),
   SettingsGroupSpec(
@@ -66,18 +58,13 @@ const List<SettingsGroupSpec> settingsGroups = <SettingsGroupSpec>[
   ),
   SettingsGroupSpec(
     id: SettingsGroupId.appearance,
-    title: '显示与声音',
+    title: '应用',
     icon: Icons.palette_outlined,
   ),
   SettingsGroupSpec(
     id: SettingsGroupId.dataSecurity,
-    title: '数据与安全',
+    title: '数据与支持',
     icon: Icons.shield_outlined,
-  ),
-  SettingsGroupSpec(
-    id: SettingsGroupId.community,
-    title: '社区与关于',
-    icon: Icons.explore_outlined,
   ),
 ];
 
@@ -101,6 +88,60 @@ String _providerShort(AppSettings s) {
   }
 }
 
+// 按任务组合原字段。用稳定 id 取原声明，保留写入回调、条件和校验。
+extension _Source on FieldsEntry {
+  SettingSectionSpec section(String name) =>
+      sections.singleWhere((s) => s.id == '$id.$name');
+  SettingItemSpec field(String name) =>
+      sections.expand((s) => s.items).singleWhere((i) => i.id == '$id.$name');
+}
+
+SettingAction _communityLink(String id, String title, WidgetBuilder page) =>
+    SettingAction(
+      id: id,
+      title: title,
+      visibleWhen: (r) => r.settings.enableCommunity,
+      builder: (context, _) => ListTile(
+        title: Text(title),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () =>
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: page)),
+      ),
+    );
+
+/// 相关任务只提供链接，不重复定义字段，不重复生成搜索结果。
+SettingSectionSpec _links(
+  String source,
+  List<(String, String, String)> links,
+) => SettingSectionSpec(
+  id: '$source.related',
+  title: '相关设置',
+  items: [
+    for (final (title, page, field) in links)
+      SettingAction(
+        id: '$source.link.$field',
+        title: title,
+        searchable: false,
+        builder: (context, controller) => ListTile(
+          title: Text(title),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            final target = settingsTree.singleWhere((e) => e.id == page);
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => buildSettingsEntryPage(
+                  target,
+                  controller,
+                  focusItemId: field,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+  ],
+);
+
 /// 全部设置入口。
 ///
 /// 行尾当前值（`statusOf`）只写在**能从 AppSettings 直接读出来**的入口上；
@@ -110,30 +151,271 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     id: 'aiService',
     groupId: SettingsGroupId.ai,
     icon: Icons.smart_toy_outlined,
-    title: 'AI 服务',
-    subtitle: '服务商、密钥、模型',
+    title: '模型与连接',
+    subtitle: '服务商、密钥、模型、超时',
     statusOf: (AppSettings s) {
       final String model = s.selectedModel;
       if (model.isEmpty || model == 'none') return '未配置';
       return '${_providerShort(s)} · $model';
     },
     builder: (AppController c) => AiServiceSettingsPage(controller: c),
+    focusedBuilder: (c, id) {
+      if (id == 'timeout' || id == 'mode') {
+        return AiServiceMorePage(controller: c, initialTab: 2, focusItemId: id);
+      }
+      if (!c.settings.simpleModelMode && id != 'model') {
+        return AiServiceMorePage(
+          controller: c,
+          initialTab: id == 'provider' ? 1 : 0,
+        );
+      }
+      return AiServiceSettingsPage(controller: c, focusItemId: id);
+    },
   ),
   CustomEntry(
     id: 'promptStrategy',
-    groupId: SettingsGroupId.dialogue,
+    groupId: SettingsGroupId.ai,
     icon: Icons.tune,
-    title: '说话风格',
-    subtitle: '性格、语气、长度',
-    builder: (AppController c) => PromptStrategyPage(controller: c),
+    title: 'AI 回复',
+    subtitle: '字数、段落、风格、尺度、重复控制',
+    builder: (c) => PromptStrategyPage(controller: c),
+    focusedBuilder: (c, id) => id.startsWith('details.')
+        ? PromptStrategyAdvancedPage(
+            controller: c,
+            focusItemId: id.substring('details.'.length),
+          )
+        : PromptStrategyPage(controller: c, focusItemId: id),
   ),
-  conversationSendEntry,
-  conversationSortEntry,
-  conversationSummaryEntry,
-  storyTimeEntry,
-  ttsEntry,
-  bgmEntry,
-  appearanceEntry,
+  FieldsEntry(
+    id: conversationSummaryEntry.id,
+    groupId: SettingsGroupId.ai,
+    icon: conversationSummaryEntry.icon,
+    title: '记忆与摘要',
+    subtitle: '历史消息、自动摘要、世界书、容量显示',
+    sections: [
+      conversationSummaryEntry.section('history'),
+      SettingSectionSpec(
+        id: 'memory.display',
+        title: '用量显示',
+        items: [appearanceEntry.field('showTokenDashboard')],
+      ),
+      conversationSummaryEntry.section('trigger'),
+      conversationSummaryEntry.section('lore'),
+    ],
+  ),
+  FieldsEntry(
+    id: conversationSendEntry.id,
+    groupId: SettingsGroupId.dialogue,
+    icon: conversationSendEntry.icon,
+    title: '输入与发送',
+    subtitle: '输入栏、回车键、快速回复、灵感',
+    sections: [
+      SettingSectionSpec(
+        id: 'input.layout',
+        title: '输入栏',
+        items: [
+          appearanceEntry.field('chatInputStyle'),
+          appearanceEntry.field('showUploadButton'),
+          conversationSendEntry.field('showParenButton'),
+        ],
+      ),
+      SettingSectionSpec(
+        id: 'input.keyboard',
+        title: '回车键',
+        items: [conversationSendEntry.field('enterToSend')],
+      ),
+      conversationSendEntry.section('quickReply'),
+      SettingSectionSpec(
+        id: 'input.inspiration',
+        title: '灵感',
+        items: [conversationSendEntry.field('inspirationIncludeSummary')],
+      ),
+    ],
+  ),
+  FieldsEntry(
+    id: conversationAdvancedEntry.id,
+    groupId: SettingsGroupId.dialogue,
+    icon: Icons.forum_outlined,
+    title: '会话与消息',
+    subtitle: '排序、剧情时间、消息操作、文本替换',
+    sections: [
+      ...conversationSortEntry.sections,
+      ...storyTimeEntry.sections,
+      SettingSectionSpec(
+        id: 'messages.actions',
+        title: '消息操作',
+        items: [
+          ...conversationAdvancedEntry.section('messageActions').items,
+          conversationSendEntry.field('retrySequential'),
+        ],
+      ),
+      SettingSectionSpec(
+        id: 'messages.buttons',
+        title: '气泡快捷按钮',
+        items: [
+          for (final name in [
+            'showMessageRetry',
+            'showMessageCopy',
+            'showMessageContinue',
+          ])
+            appearanceEntry.field(name),
+        ],
+      ),
+      conversationAdvancedEntry.section('textProcessing'),
+      _links('messages', [
+        ('删除确认', 'security', 'security.requireNameToDelete'),
+      ]),
+    ],
+  ),
+  FieldsEntry(
+    id: 'chatAppearance',
+    groupId: SettingsGroupId.dialogue,
+    icon: Icons.chat_outlined,
+    title: '聊天外观',
+    subtitle: '背景、气泡、头像、半屏、横屏侧栏',
+    sections: [
+      SettingSectionSpec(
+        id: 'chatAppearance.bubbles',
+        title: '背景与气泡',
+        items: [
+          for (final name in [
+            'chatMaskStrength',
+            'chatBubbleOpacity',
+            'showMessageAvatar',
+          ])
+            appearanceEntry.field(name),
+        ],
+      ),
+      SettingSectionSpec(
+        id: 'chatAppearance.layout',
+        title: '聊天布局',
+        items: [
+          for (final name in [
+            'halfScreenChat',
+            'dynamicHalfScreen',
+            'chatQuickSidebar',
+            'chatSwipeSwitch',
+          ])
+            appearanceEntry.field(name),
+        ],
+      ),
+      _links('chatAppearance', [
+        ('全局字号', 'appearance', 'appearance.fontSizeStep'),
+        ('输入栏样式', 'conversationSend', 'appearance.chatInputStyle'),
+        ('气泡快捷按钮', 'conversationAdvanced', 'appearance.showMessageCopy'),
+        ('显示记忆用量', 'conversationSummary', 'appearance.showTokenDashboard'),
+      ]),
+    ],
+  ),
+  FieldsEntry(
+    id: appearanceEntry.id,
+    groupId: SettingsGroupId.appearance,
+    icon: appearanceEntry.icon,
+    title: '主题与字体',
+    subtitle: '深色模式、主题色、字号、应用图标',
+    sections: [
+      for (final name in ['theme', 'font', 'icon'])
+        appearanceEntry.section(name),
+    ],
+  ),
+  FieldsEntry(
+    id: ttsEntry.id,
+    groupId: SettingsGroupId.appearance,
+    icon: ttsEntry.icon,
+    title: '语音与音乐',
+    subtitle: PlatformCapabilities.ttsSupported
+        ? '自动朗读、音色、离线模型、背景音乐'
+        : '背景音乐、音量',
+    resolveRuntime: (controller, base) async =>
+        PlatformCapabilities.ttsSupported
+        ? await ttsEntry.resolveRuntime!(controller, base)
+        : base,
+    sections: [
+      if (PlatformCapabilities.ttsSupported)
+        ...ttsEntry.sections
+      else
+        SettingSectionSpec(
+          id: 'audio.unavailable',
+          title: '语音朗读',
+          items: [
+            SettingAction(
+              id: 'audio.notice',
+              title: '语音朗读',
+              builder: (_, _) => const ListTile(title: Text('当前平台暂不支持语音朗读')),
+            ),
+          ],
+        ),
+      ...bgmEntry.sections,
+    ],
+  ),
+  FieldsEntry(
+    id: 'startup',
+    groupId: SettingsGroupId.appearance,
+    icon: Icons.navigation_outlined,
+    title: '启动与导航',
+    subtitle: '开场动画、上次会话、底部导航栏',
+    sections: [
+      SettingSectionSpec(
+        id: 'startup.launch',
+        title: '启动选项',
+        items: [
+          appearanceEntry.field('splashAnimation'),
+          appearanceEntry.field('autoOpenLastChat'),
+        ],
+      ),
+      SettingSectionSpec(
+        id: 'startup.navigation',
+        title: '导航与提示',
+        items: [
+          for (final name in [
+            'showBottomNav',
+            'showExitToMainApp',
+            'snackDuration',
+          ])
+            appearanceEntry.field(name),
+        ],
+      ),
+      _links('startup', [('社区入口', 'community', 'appearance.enableCommunity')]),
+    ],
+  ),
+  FieldsEntry(
+    id: 'community',
+    groupId: SettingsGroupId.appearance,
+    icon: Icons.explore_outlined,
+    title: '社区',
+    subtitle: '社区入口、服务器、赞助',
+    statusOf: (s) => s.enableCommunity ? '已开启' : '已关闭',
+    sections: [
+      SettingSectionSpec(
+        id: 'community.visibility',
+        title: '导航',
+        items: [appearanceEntry.field('enableCommunity')],
+      ),
+      SettingSectionSpec(
+        id: 'community.services',
+        title: '社区服务',
+        items: [
+          _communityLink(
+            'communityServer',
+            '社区服务器',
+            (_) => Scaffold(
+              appBar: AppBar(title: const Text('社区服务器')),
+              body: const ServerSettingsBody(),
+            ),
+          ),
+          _communityLink(
+            'communitySponsor',
+            '赞助社区',
+            (_) => Scaffold(
+              appBar: AppBar(title: const Text('赞助社区')),
+              body: const SponsorBody(),
+            ),
+          ),
+        ],
+      ),
+      _links('community', [('底部导航栏', 'startup', 'appearance.showBottomNav')]),
+    ],
+  ),
   CustomEntry(
     id: 'dataBackup',
     groupId: SettingsGroupId.dataSecurity,
@@ -142,52 +424,29 @@ final List<SettingsEntrySpec> settingsTree = <SettingsEntrySpec>[
     subtitle: '自动备份、导入导出',
     statusOf: (AppSettings s) => s.autoBackup ? '自动备份已开' : '自动备份已关',
     builder: (AppController c) => DataSettingsPage(controller: c),
+    focusedBuilder: (c, id) => DataSettingsPage(controller: c, focusItemId: id),
   ),
   CustomEntry(
     id: 'storageUsage',
     groupId: SettingsGroupId.dataSecurity,
     icon: Icons.pie_chart_outline,
-    title: '占用空间',
-    subtitle: '分类占用、清理附件',
+    title: '存储空间',
+    subtitle: '存储明细、附件清理',
     builder: (AppController c) => StorageSettingsPage(controller: c),
   ),
   securityEntry,
-  conversationAdvancedEntry,
-  CustomEntry(
-    id: 'communityServer',
-    groupId: SettingsGroupId.community,
-    icon: Icons.dns_outlined,
-    title: '社区地址',
-    subtitle: '官方或自建服务器',
-    visibleWhen: (SettingsRuntime r) => r.settings.enableCommunity,
-    builder: (AppController c) => Scaffold(
-      appBar: AppBar(title: const Text('社区服务器')),
-      body: const ServerSettingsBody(),
-    ),
-  ),
-  CustomEntry(
-    id: 'communitySponsor',
-    groupId: SettingsGroupId.community,
-    icon: Icons.volunteer_activism_outlined,
-    title: '赞助社区',
-    subtitle: '支持社区运转',
-    visibleWhen: (SettingsRuntime r) => r.settings.enableCommunity,
-    builder: (AppController c) => Scaffold(
-      appBar: AppBar(title: const Text('赞助社区')),
-      body: const SponsorBody(),
-    ),
-  ),
   CustomEntry(
     id: 'about',
-    groupId: SettingsGroupId.community,
+    groupId: SettingsGroupId.dataSecurity,
     icon: Icons.info_outline,
-    title: '版本与开源',
-    subtitle: '版本号、成员、许可',
+    title: '更新与关于',
+    subtitle: '检查更新、版本、反馈、开源许可',
     builder: (AppController c) => AboutPage(controller: c),
+    focusedBuilder: (c, id) => AboutPage(controller: c, focusItemId: id),
   ),
   CustomEntry(
     id: 'developer',
-    groupId: SettingsGroupId.community,
+    groupId: SettingsGroupId.dataSecurity,
     icon: Icons.terminal_outlined,
     title: '开发者选项',
     subtitle: '命令控制台与调试工具',

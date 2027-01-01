@@ -39,6 +39,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onToggleTokens,
     required this.onManageSnapshots,
     required this.onExport,
+    this.onSettings,
     this.backgroundMode = '',
     this.ta,
     this.titleOverride,
@@ -73,6 +74,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onToggleTokens;
   final Future<void> Function() onManageSnapshots;
   final Future<void> Function() onExport;
+  final VoidCallback? onSettings;
   final String backgroundMode;
   final TA? ta;
   final String? titleOverride;
@@ -232,6 +234,10 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                     itemStyle: RowActionItemStyle.compactRow,
                     visible: onToggleImmersive != null,
                     onSelected: () => onToggleImmersive?.call(),
+                  ),
+                  if(onSettings!=null) RowAction(
+                    id:'chat_settings',label:'聊天设置',icon:Icons.tune,
+                    itemStyle:RowActionItemStyle.compactRow,onSelected:onSettings!,
                   ),
                   RowAction(
                     id: 'export',

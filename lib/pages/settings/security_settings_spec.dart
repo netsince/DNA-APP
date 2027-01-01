@@ -8,7 +8,7 @@
 /// * 三个开关的写入：`requireAuthForApp` / `requireAuthForArchive` 旧页面走
 ///   `saveAuthSettings(两个一起写)`，这里拆成各自独立的 key —— 写通道一次只改
 ///   一个字段，落盘结果等价（saveAuthSettings 本来也只是 copyWith 两个字段）。
-/// * 「删除前需输入名称确认」的长说明拆成 subtitle + hint（旧页面是一整个
+/// * 「删除前输入名称确认」的长说明拆成 subtitle + hint（旧页面是一整个
 ///   subtitle，超过 20 字，违反设置区文案规矩）。
 library;
 
@@ -24,7 +24,7 @@ import 'spec/settings_spec.dart';
 /// 可用性判断只在这里发生一次。
 Widget _biometricUnavailableHint(BuildContext context) {
   return SettingHint(
-    '当前设备或平台不支持生物识别验证',
+    '设备不支持生物识别或尚未录入',
     icon: Icons.info_outline,
     color: Theme.of(context).colorScheme.error,
   );
@@ -42,11 +42,10 @@ final FieldsEntry securityEntry = FieldsEntry(
       id: 'security.biometric',
       icon: Icons.fingerprint,
       title: '生物识别与密码保护',
-      description: '用指纹、面容或锁屏密码保护隐私。',
       summaryOf: (AppSettings s) {
         final int on = (s.requireAuthForApp ? 1 : 0) +
             (s.requireAuthForArchive ? 1 : 0);
-        return on == 0 ? '两项均未开启' : '$on 项开启';
+        return on == 0 ? '未开启' : '$on 项开启';
       },
       items: <SettingItemSpec>[
         SettingAction(
@@ -59,15 +58,14 @@ final FieldsEntry securityEntry = FieldsEntry(
         ),
         SettingToggle(
           id: 'security.requireAuthForApp',
-          title: '进入应用需验证',
-          subtitle: '打开或切回时验证身份',
+          title: '应用锁',
+          subtitle: '启动应用或返回前台时验证身份',
           key: 'requireAuthForApp',
           visibleWhen: (SettingsRuntime r) => r.biometricEnrolled,
         ),
         SettingToggle(
           id: 'security.requireAuthForArchive',
-          title: '查看归档需验证',
-          subtitle: '看归档前先验证身份',
+          title: '查看归档时验证身份',
           key: 'requireAuthForArchive',
           visibleWhen: (SettingsRuntime r) => r.biometricEnrolled,
         ),
@@ -76,15 +74,13 @@ final FieldsEntry securityEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'security.deleteGuard',
       icon: Icons.security_outlined,
-      title: '防误触保护',
-      description: '避免误删角色、世界或聊天记录。',
-      summaryOf: (AppSettings s) => s.requireNameToDelete ? '需输名' : '长按确认',
+      title: '删除确认',
+      summaryOf: (AppSettings s) => s.requireNameToDelete ? '名称确认' : '长按确认',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'security.requireNameToDelete',
-          title: '删除前需输入名称确认',
-          subtitle: '要输入目标名称才能删',
-          hint: '关掉后改成长按 5 秒确认。',
+          title: '删除前输入名称确认',
+          hint: '未启用时需长按 5 秒确认',
           key: 'requireNameToDelete',
         ),
       ],

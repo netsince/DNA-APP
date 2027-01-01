@@ -18,6 +18,7 @@ import '../../../widgets/fit_text.dart';
 import '../../../widgets/setting_collapsible.dart';
 import '../../../widgets/setting_section.dart';
 import 'settings_spec.dart';
+import '../settings_anchor.dart';
 
 /// 平台能力门槛是否满足。
 bool settingsGateOpen(SettingsGate gate) => switch (gate) {
@@ -91,7 +92,7 @@ class SettingsFieldsPage extends StatelessWidget {
             settings: settings,
             biometricEnrolled: biometricEnrolled,
             ttsModelsReady: ttsModelsReady,
-                );
+          );
           // 每帧只序列化一次，向下传同一份快照。
           final Map<String, dynamic> json = settings.toJson();
           final List<Widget> sections = <Widget>[];
@@ -113,20 +114,18 @@ class SettingsFieldsPage extends StatelessWidget {
                         section.summaryOf!(settings),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(
-                              color:
-                                  Theme.of(context).colorScheme.onSurfaceVariant,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       )
                     : section.trailing,
                 // 渐进式披露的最后一层：一页七八组时默认收起，只展开第一组。
                 // 两条例外——
                 // * 项很少（< [kAutoExpandItemThreshold]）的组收起来反而多一次点击；
                 // * 从搜索跳进来时，命中的那一组必须展开，否则用户看不到自己搜的项。
-                initiallyExpanded: sections.isEmpty ||
+                initiallyExpanded:
+                    sections.isEmpty ||
+                    section.id.endsWith('.related') ||
                     visibleItems.length < kAutoExpandItemThreshold ||
                     visibleItems.any(
                       (SettingItemSpec item) => item.id == focusItemId,
@@ -147,7 +146,11 @@ class SettingsFieldsPage extends StatelessWidget {
           }
           return AppContentFrame(
             maxWidth: AppSize.pageMaxWidth,
-            child: ListView(padding: AppInsets.page, children: sections),
+            child: settingsList(
+              target: focusItemId,
+              padding: AppInsets.page,
+              children: sections,
+            ),
           );
         },
       ),
@@ -196,18 +199,6 @@ class _SettingItemViewState extends State<_SettingItemView> {
     if (item is SettingNumber && item.editor == NumberEditor.textField) {
       _textController = TextEditingController(text: '${_rawValue()}');
     }
-    if (_focused) {
-      // 搜索命中：滚到该项。放在帧后，等布局完成才有位置可滚。
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        Scrollable.ensureVisible(
-          context,
-          alignment: 0.2,
-          duration: AppMotion.medium,
-          curve: AppMotion.standard,
-        );
-      });
-    }
   }
 
   @override
@@ -246,11 +237,13 @@ class _SettingItemViewState extends State<_SettingItemView> {
       SettingAction i => i.builder(context, widget.controller),
       SettingInfo i => _info(i, enabled),
     };
-    if (item.hint == null || _hintIsInline(item)) return body;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[body, SettingHint(item.hint!)],
-    );
+    final content = item.hint == null || _hintIsInline(item)
+        ? body
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[body, SettingHint(item.hint!)],
+          );
+    return anchorSetting(widget.focusItemId, item.id, content);
   }
 
   /// 折叠数值项的 hint 已经作为「展开态说明」传给控件本身，不再额外画第二行。
@@ -265,10 +258,12 @@ class _SettingItemViewState extends State<_SettingItemView> {
 
   // ---- 开关 ----
   Widget _toggle(SettingToggle item, bool enabled) {
+    // 在窄屏上给标题完整一行，避免行内说明把操作名称挤成两行。
+    final narrow = MediaQuery.sizeOf(context).width < 600;
     return SettingSwitch(
       title: item.title,
-      subtitle: _subtitle(item),
-      description: item.inlineNote,
+      subtitle: _subtitle(item) ?? (narrow ? item.inlineNote : null),
+      description: narrow ? null : item.inlineNote,
       value: _rawValue() as bool? ?? item.defaultValue,
       enabled: enabled,
       onChanged: (bool v) => _write(v),
@@ -292,9 +287,8 @@ class _SettingItemViewState extends State<_SettingItemView> {
                 AppSpacing.hXs,
                 FitText(
                   _subtitle(item)!,
-                  style: AppTextStyles.caption(
-                    theme,
-                  ).copyWith(color: theme.colorScheme.outline),
+                  style: AppTextStyles.caption(theme)
+                      .copyWith(color: theme.colorScheme.outline),
                 ),
               ],
               AppSpacing.hSm,

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'settings_anchor.dart';
+
 import 'package:dna/theme/tokens.dart';
 import 'package:dna/utils/ui_feedback.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -21,7 +23,8 @@ abstract final class AppInfo {
   static const String nameEn = 'Duet Nurturing Ally';
   static const String tagline = '开源 · 数据本地 · 隐私优先的角色扮演 APP';
   static const String officialSite = 'https://dnaopensource.netsince.com';
-  static const String downloadPage = 'https://dnaopensource.netsince.com/download';
+  static const String downloadPage =
+      'https://dnaopensource.netsince.com/download';
   static const String community = 'https://dnaisland.nb6.ltd';
   static const String sourceRepo = 'https://github.com/netsince/dna-app';
   static const String communityRepo = 'https://github.com/netsince/dnaisland';
@@ -33,7 +36,8 @@ abstract final class AppInfo {
 ///
 /// 版本号本身是个隐藏开关：连点 10 次解锁「开发者选项」，再连点 10 次收起。
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key, required this.controller});
+  const AboutPage({super.key, required this.controller, this.focusItemId});
+  final String? focusItemId;
 
   final AppController controller;
 
@@ -62,7 +66,7 @@ class _AboutPageState extends State<AboutPage> {
     final bool unlocked = !widget.controller.settings.developerOptionsUnlocked;
     await widget.controller.saveDeveloperOptionsUnlocked(unlocked: unlocked);
     if (!mounted) return;
-    showSnack(context, unlocked ? '开发者选项已开启' : '开发者选项已收起',);
+    showSnack(context, unlocked ? '开发者选项已开启' : '开发者选项已收起');
   }
 
   /// 手动检查更新。用户主动触发,失败时明确告知。
@@ -85,7 +89,11 @@ class _AboutPageState extends State<AboutPage> {
           UpdateCheckError.malformed => '返回数据无法识别',
           UpdateCheckError.localVersionUnavailable => '读取本地版本号失败',
         };
-        showSnack(context, '获取更新失败：$why，可能不是最新版。', duration: const Duration(milliseconds: 2500));
+        showSnack(
+          context,
+          '获取更新失败：$why，可能不是最新版。',
+          duration: const Duration(milliseconds: 2500),
+        );
     }
   }
 
@@ -96,9 +104,7 @@ class _AboutPageState extends State<AboutPage> {
       final String v = info.version.trim();
       final String b = info.buildNumber.trim();
       setState(() {
-        _version = v.isEmpty
-            ? b
-            : (b.isEmpty || b == v ? v : '$v+$b');
+        _version = v.isEmpty ? b : (b.isEmpty || b == v ? v : '$v+$b');
       });
     } catch (_) {}
   }
@@ -119,7 +125,7 @@ class _AboutPageState extends State<AboutPage> {
     final ts = theme.textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const FitText('关于与开源')),
+      appBar: AppBar(title: const FitText('更新与关于')),
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final double w = constraints.maxWidth > AppSize.pageMaxWidth
@@ -128,8 +134,12 @@ class _AboutPageState extends State<AboutPage> {
           return Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: w),
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+              child: settingsList(
+                target: widget.focusItemId,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 20,
+                  horizontal: 16,
+                ),
                 children: <Widget>[
                   // ===== 1. 应用 Logo 与版本 =====
                   Center(
@@ -151,7 +161,9 @@ class _AboutPageState extends State<AboutPage> {
                         const SizedBox(height: 12),
                         FitText(
                           AppInfo.name,
-                          style: ts.headlineSmall?.copyWith(fontWeight: AppWeight.medium),
+                          style: ts.headlineSmall?.copyWith(
+                            fontWeight: AppWeight.medium,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         FitText(
@@ -185,7 +197,9 @@ class _AboutPageState extends State<AboutPage> {
                         FitText(
                           AppInfo.tagline,
                           textAlign: TextAlign.center,
-                          style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                          style: ts.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -193,163 +207,236 @@ class _AboutPageState extends State<AboutPage> {
 
                   const SizedBox(height: 24),
 
-                  // ===== 2. 检查更新 =====
-                  Card(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      leading: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer.withValues(alpha: AppAlpha.a60),
-                          borderRadius: BorderRadius.circular(8),
+                  anchorSetting(
+                    widget.focusItemId,
+                    'autoUpdate',
+                    ListenableBuilder(
+                      listenable: widget.controller.settingsChanges,
+                      builder: (context, _) => SwitchListTile(
+                        title: const Text('启动时检查更新'),
+                        subtitle: const Text('有新版本时提醒，不自动安装'),
+                        value: widget.controller.settings.updateCheckEnabled,
+                        onChanged: (value) => widget.controller.patchSettings(
+                          'updateCheckEnabled',
+                          value,
                         ),
-                        child: Icon(Icons.system_update_alt,
-                            color: cs.onPrimaryContainer, size: 20),
                       ),
-                      title: const FitText('检查更新'),
-                      subtitle: FitText(_checking
-                          ? '正在检查…'
-                          : '当前 v${_version.isEmpty ? "未知" : _version}'),
-                      trailing: _checking
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.chevron_right),
-                      onTap: _checking ? null : _checkUpdate,
                     ),
                   ),
-
-                  const SizedBox(height: 16),
-
-                  // ===== 3. 项目成员 =====
-                  Card(
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      leading: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer.withValues(alpha: AppAlpha.a60),
-                          borderRadius: BorderRadius.circular(8),
+                  anchorSetting(
+                    widget.focusItemId,
+                    'updates',
+                    Card(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
                         ),
-                        child: Icon(Icons.people_outline, color: cs.onPrimaryContainer, size: 20),
-                      ),
-                      title: const FitText('项目参与人员名册'),
-                      subtitle: const FitText('查看设计、研发与维护人员分工及个人网站'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => const AuthorsPage()),
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer.withValues(
+                              alpha: AppAlpha.a60,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.system_update_alt,
+                            color: cs.onPrimaryContainer,
+                            size: 20,
+                          ),
+                        ),
+                        title: const FitText('检查更新'),
+                        subtitle: FitText(
+                          _checking
+                              ? '正在检查…'
+                              : '当前 v${_version.isEmpty ? "未知" : _version}',
+                        ),
+                        trailing: _checking
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.chevron_right),
+                        onTap: _checking ? null : _checkUpdate,
                       ),
                     ),
                   ),
 
                   const SizedBox(height: 16),
 
-                  // ===== 4. 官方站点与社区 =====
-                  Card(
-                    child: Padding(
-                      padding: AppInsets.card,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            children: <Widget>[
-                              Icon(Icons.forum_outlined,
-                                  size: AppSize.iconCard,
-                                  color: cs.primary),
-                              AppSpacing.wSm,
-                              Expanded(
-                                child: FitText('官方支持与社区',
-                                    style: AppTextStyles.sectionTitle(theme)),
-                              ),
-                            ],
+                  anchorSetting(
+                    widget.focusItemId,
+                    'authors',
+                    Card(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer.withValues(
+                              alpha: AppAlpha.a60,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          AppSpacing.hSm,
-                          _LinkRow(
-                            icon: Icons.language,
-                            title: '官方网站',
-                            subtitle: AppInfo.officialSite,
-                            onTap: () => _open(context, AppInfo.officialSite),
+                          child: Icon(
+                            Icons.people_outline,
+                            color: cs.onPrimaryContainer,
+                            size: 20,
                           ),
-                          const Divider(height: 1),
-                          _LinkRow(
-                            icon: Icons.forum_outlined,
-                            title: 'DNA 社区',
-                            subtitle: AppInfo.community,
-                            onTap: () => _open(context, AppInfo.community),
+                        ),
+                        title: const FitText('项目参与人员名册'),
+                        subtitle: const FitText('查看设计、研发与维护人员分工及个人网站'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AuthorsPage(),
                           ),
-                          const Divider(height: 1),
-                          _LinkRow(
-                            icon: Icons.code,
-                            title: 'GitHub 源代码仓库',
-                            subtitle: AppInfo.sourceRepo,
-                            onTap: () => _open(context, AppInfo.sourceRepo),
-                          ),
-                          const Divider(height: 1),
-                          _LinkRow(
-                            icon: Icons.email_outlined,
-                            title: '反馈支持邮箱',
-                            subtitle: AppInfo.supportEmail,
-                            onTap: () => _open(context, 'mailto:${AppInfo.supportEmail}'),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
 
                   const SizedBox(height: 16),
 
-                  // ===== 4. 开源与许可证 =====
-                  Card(
-                    child: Padding(
-                      padding: AppInsets.card,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            children: <Widget>[
-                              Icon(Icons.balance_outlined,
+                  anchorSetting(
+                    widget.focusItemId,
+                    'support',
+                    Card(
+                      child: Padding(
+                        padding: AppInsets.card,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Icon(
+                                  Icons.forum_outlined,
                                   size: AppSize.iconCard,
-                                  color: cs.primary),
-                              AppSpacing.wSm,
-                              Expanded(
-                                child: FitText('开源与许可证',
-                                    style: AppTextStyles.sectionTitle(theme)),
-                              ),
-                            ],
-                          ),
-                          AppSpacing.hXs,
-                          FitText(
-                            '源代码采用 netSince 项目公开许可证 (nSPPL)，美术与标志资源采用 CC BY-NC-ND 4.0，'
-                            '内置字体思源黑体采用 SIL Open Font License 1.1。',
-                            style: ts.bodySmall?.copyWith(color: cs.outline),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(builder: (_) => const dna_license.LicensePage()),
-                                  ),
-                                  icon: const Icon(Icons.description_outlined, size: 18),
-                                  label: const FitText('许可证全文'),
+                                  color: cs.primary,
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(builder: (_) => const OpenSourcePage()),
+                                AppSpacing.wSm,
+                                Expanded(
+                                  child: FitText(
+                                    '官方支持与社区',
+                                    style: AppTextStyles.sectionTitle(theme),
                                   ),
-                                  icon: const Icon(Icons.menu_book_outlined, size: 18),
-                                  label: const FitText('第三方组件'),
                                 ),
+                              ],
+                            ),
+                            AppSpacing.hSm,
+                            _LinkRow(
+                              icon: Icons.language,
+                              title: '官方网站',
+                              subtitle: AppInfo.officialSite,
+                              onTap: () => _open(context, AppInfo.officialSite),
+                            ),
+                            const Divider(height: 1),
+                            _LinkRow(
+                              icon: Icons.forum_outlined,
+                              title: 'DNA 社区',
+                              subtitle: AppInfo.community,
+                              onTap: () => _open(context, AppInfo.community),
+                            ),
+                            const Divider(height: 1),
+                            _LinkRow(
+                              icon: Icons.code,
+                              title: 'GitHub 源代码仓库',
+                              subtitle: AppInfo.sourceRepo,
+                              onTap: () => _open(context, AppInfo.sourceRepo),
+                            ),
+                            const Divider(height: 1),
+                            _LinkRow(
+                              icon: Icons.email_outlined,
+                              title: '反馈支持邮箱',
+                              subtitle: AppInfo.supportEmail,
+                              onTap: () => _open(
+                                context,
+                                'mailto:${AppInfo.supportEmail}',
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  anchorSetting(
+                    widget.focusItemId,
+                    'license',
+                    Card(
+                      child: Padding(
+                        padding: AppInsets.card,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Icon(
+                                  Icons.balance_outlined,
+                                  size: AppSize.iconCard,
+                                  color: cs.primary,
+                                ),
+                                AppSpacing.wSm,
+                                Expanded(
+                                  child: FitText(
+                                    '开源与许可证',
+                                    style: AppTextStyles.sectionTitle(theme),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            AppSpacing.hXs,
+                            FitText(
+                              '源代码采用 netSince 项目公开许可证 (nSPPL)，美术与标志资源采用 CC BY-NC-ND 4.0，'
+                              '内置字体思源黑体采用 SIL Open Font License 1.1。',
+                              style: ts.bodySmall?.copyWith(color: cs.outline),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const dna_license.LicensePage(),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.description_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const FitText('许可证全文'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => const OpenSourcePage(),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.menu_book_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const FitText('第三方组件'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -385,8 +472,14 @@ class _LinkRow extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       dense: true,
       leading: Icon(icon, color: cs.primary, size: 20),
-      title: FitText(title, style: ts.bodyMedium?.copyWith(fontWeight: AppWeight.medium)),
-      subtitle: FitText(subtitle, style: ts.bodySmall?.copyWith(color: cs.primary)),
+      title: FitText(
+        title,
+        style: ts.bodyMedium?.copyWith(fontWeight: AppWeight.medium),
+      ),
+      subtitle: FitText(
+        subtitle,
+        style: ts.bodySmall?.copyWith(color: cs.primary),
+      ),
       trailing: const Icon(Icons.open_in_new, size: 16),
       onTap: onTap,
     );

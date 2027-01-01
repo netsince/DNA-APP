@@ -32,6 +32,7 @@
 library;
 
 import 'dart:async';
+import '../settings/settings_catalog.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -912,6 +913,7 @@ class _ChatSurfaceState extends State<ChatSurface>
                       setState(() => _showTokenCounts = !_showTokenCounts),
                   onManageSnapshots: _manageSnapshots,
                   onExport: _exportCurrentConversation,
+                  onSettings:()=>showChatSettings(context,widget.controller),
                   backgroundMode: _conversation.backgroundMode,
                   ta: ta,
                   titleOverride: _isGroup

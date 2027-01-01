@@ -168,7 +168,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                           labelText: '服务商别名',
                           hintText: '例如 我的主力 OpenAI',
                           border: const OutlineInputBorder(),
-                          helperText: _isDefault ? '默认服务商别名固定为“默认”，不可修改' : null,
+                          helperText: _isDefault ? '默认服务商不可重命名' : null,
                         ),
                         validator: (value) {
                           if (_isDefault) return null;
@@ -176,7 +176,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                           if (v.isEmpty) return '请输入服务商别名';
                           final exists = widget.controller.settings.providers
                               .any((p) => p.alias == v && p.id != widget.existingConfig?.id);
-                          if (exists) return '该别名已被使用，请换一个';
+                          if (exists) return '别名已存在';
                           return null;
                         },
                       ),
@@ -269,11 +269,6 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                       FitText('连接检测',
                           style: ts.titleMedium
                               ?.copyWith(fontWeight: AppWeight.medium)),
-                      const SizedBox(height: 8),
-                      FitText(
-                        '测试当前填写的 Base URL 与 API Key 是否能成功连通服务商。',
-                        style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: _testingApi ? null : _testConnection,
@@ -284,7 +279,7 @@ class _ProviderEditPageState extends State<ProviderEditPage> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : const Icon(Icons.network_check),
-                        label: FitText(_testingApi ? '检测中...' : '开始连通性测试'),
+                        label: FitText(_testingApi ? '检测中...' : '测试连接'),
                       ),
                       if (_testMessage != null) ...[
                         const SizedBox(height: 12),

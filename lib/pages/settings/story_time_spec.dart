@@ -12,10 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'spec/settings_spec.dart';
 
 const String _storyTimeTitle = '剧情时间';
-const String _storyTimeSubtitle = '角色知道现在几点、白天还是深夜';
-const String _storyTimeHint =
-    '开启后，聊天页的 ⋮ 菜单里会出现「剧情时间」：可以设定故事里的日期时间，'
-    '每发一条消息自动往前推进一点。新会话默认沿用这里的开关。';
+const String _storyTimeSubtitle = '发送消息时自动推进剧情时间';
 
 /// 剧情时间页的完整声明。
 final FieldsEntry storyTimeEntry = FieldsEntry(
@@ -29,12 +26,11 @@ final FieldsEntry storyTimeEntry = FieldsEntry(
       id: 'storyTime.enable',
       icon: Icons.schedule_outlined,
       title: _storyTimeTitle,
-      description: _storyTimeHint,
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'storyTime.enabled',
-          title: _storyTimeTitle,
-          subtitle: _storyTimeSubtitle,
+          title: '启用剧情时间',
+          subtitle: '可在聊天菜单中设置日期和时间',
           key: 'storyTimeEnabled',
           defaultValue: false,
         ),

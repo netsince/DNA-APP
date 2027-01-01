@@ -78,7 +78,6 @@ final FieldsEntry ttsEntry = FieldsEntry(
       id: 'tts.readAloud',
       icon: Icons.record_voice_over_outlined,
       title: '语音朗读',
-      description: '把 AI 的消息念出来。',
       summaryOf: (AppSettings s) => s.ttsEnabled ? '已开启' : '已关闭',
       // 旧页面这张卡带 Beta 标记 —— 提示「该功能仍在打磨」。
       trailing: const BetaTag(),
@@ -89,8 +88,8 @@ final FieldsEntry ttsEntry = FieldsEntry(
           title: '朗读新消息',
           // 副标题是状态指示（就绪 / 未就绪各一句），声明里用 subtitleOf 表达。
           subtitleOf: (SettingsRuntime r) => r.ttsModelsReady == true
-              ? '模型已就绪，随时可朗读'
-              : '需先下载下方模型',
+              ? '语音模型已就绪'
+              : '需下载离线语音模型',
           key: 'ttsEnabled',
           // 旧页面：模型没就绪时开关置灰（value 还强制显示为 false）。
           // 运行态由 ttsEntry.resolveRuntime 探测后传进来。
@@ -98,8 +97,7 @@ final FieldsEntry ttsEntry = FieldsEntry(
         ),
         SettingToggle(
           id: 'tts.quoteOnly',
-          title: '只读引号里的台词',
-          subtitle: '跳过动作与旁白，只念说话内容',
+          title: '仅朗读引号内的台词',
           key: 'ttsQuoteOnly',
           defaultValue: true,
         ),
@@ -109,12 +107,12 @@ final FieldsEntry ttsEntry = FieldsEntry(
       id: 'tts.globalVoice',
       icon: Icons.tune,
       title: '全局音色',
-      description: '角色卡没单独指定嗓音时使用。',
+      description: '适用于未单独设置音色的角色',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'tts.globalSeed',
           title: _seedTitle,
-          subtitle: '留空用默认，相同种子音色稳定',
+          subtitle: '留空使用默认音色',
           builder: (BuildContext context, AppController controller) =>
               _GlobalSeedSetting(controller: controller),
         ),
@@ -124,7 +122,6 @@ final FieldsEntry ttsEntry = FieldsEntry(
       id: 'tts.offlineModels',
       icon: Icons.download_for_offline_outlined,
       title: '离线语音模型',
-      description: '下载一次，之后不再联网。',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'tts.modelPanel',
@@ -150,8 +147,7 @@ final FieldsEntry bgmEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'tts.bgm',
       icon: Icons.music_note_outlined,
-      title: '播放与音量',
-      description: '进入聊天时播放角色的专属配乐。',
+      title: '背景音乐',
       summaryOf: (AppSettings s) => '音量 ${s.bgmVolume}%',
       items: <SettingItemSpec>[
         SettingAction(
@@ -160,14 +156,14 @@ final FieldsEntry bgmEntry = FieldsEntry(
           searchable: false,
           builder: (BuildContext context, AppController controller) =>
               const SettingHint(
-                '在「TA 编辑」里为角色绑定音乐。仅保存在本机，群聊不播放。',
+                '在「TA 编辑」中设置配乐，仅限本机单聊',
                 icon: Icons.info_outline,
               ),
         ),
         SettingInt(
           id: 'tts.bgmVolume',
           title: '背景音乐音量',
-          hint: '朗读或语音输入时会自动调小',
+          hint: '朗读时自动降低音量',
           key: 'bgmVolume',
           defaultValue: 50,
           min: 0,
@@ -178,8 +174,7 @@ final FieldsEntry bgmEntry = FieldsEntry(
         ),
         SettingToggle(
           id: 'tts.bgmSizeUnlocked',
-          title: '允许超过 10MB 音乐',
-          subtitle: '可选更大音频文件。',
+          title: '允许选择超过 10 MB 的音乐',
           key: 'bgmSizeLimitUnlocked',
         ),
       ],
@@ -303,8 +298,8 @@ class _GlobalSeedSettingState extends State<_GlobalSeedSetting> {
                 ),
                 AppSpacing.hSm,
                 FitText(
-                  '种子决定嗓音与语气：数值不同，音色不同；相同种子结果稳定。'
-                  '留空则按默认值 $_defaultSeed 处理。',
+                  '相同种子可保持音色稳定。'
+                  '默认值为 $_defaultSeed。',
                   style: AppTextStyles.caption(theme).copyWith(color: cs.outline),
                 ),
                 if (text.isNotEmpty) ...<Widget>[
@@ -373,7 +368,7 @@ class _ModelDownloadPanelState extends State<_ModelDownloadPanel> {
     if (!mounted) return;
     setState(() {
       _ready = ready;
-      _status = ready ? '模型已就绪，完全离线合成' : '';
+      _status = ready ? '支持离线朗读' : '';
     });
   }
 
@@ -437,7 +432,7 @@ class _ModelDownloadPanelState extends State<_ModelDownloadPanel> {
       builder: (BuildContext context) => AlertDialog(
         title: const FitText('删除语音模型'),
         content: const FitText(
-          '将删除本地约 400MB 的语音模型文件，删除后需重新下载方可播放。确定继续？',
+          '删除后需重新下载约 400 MB 的模型才能朗读。',
         ),
         actions: <Widget>[
           TextButton(
@@ -467,7 +462,7 @@ class _ModelDownloadPanelState extends State<_ModelDownloadPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const SettingHint('模型约 400MB，包含声学与声码模块。'),
+        const SettingHint('下载大小约 400 MB'),
         if (_downloading) ...<Widget>[
           if (_progress != null) ...<Widget>[
             LinearProgressIndicator(value: _progress),

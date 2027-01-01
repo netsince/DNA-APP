@@ -23,11 +23,9 @@ import 'spec/settings_spec.dart';
 import 'update_dialog.dart';
 
 const String _autoTitle = '启动时检查更新';
-const String _autoSubtitle = '每次启动自动检查一次';
-const String _autoHint = '关闭后仅在你手动点击时检查';
 
 const String _checkTitle = '立即检查更新';
-const String _checkSubtitle = '查 GitHub 最新版本';
+const String _checkSubtitle = '从 GitHub 获取最新版本';
 const String _checkingTitle = '正在检查…';
 
 /// 手动检查一次：有新版就弹更新窗口，否则提示已是最新。
@@ -87,10 +85,10 @@ final FieldsEntry updateCheckEntry = FieldsEntry(
   // 分组已从 8 收到 5：「关于」并入「社区与关于」。这个入口不在主页上
   // （从「版本与开源」里进），但搜索索引会读它的 groupId —— 指向已不存在的
   // 分组会让搜索页在 firstWhere 处抛 Bad state。
-  groupId: SettingsGroupId.community,
+  groupId: SettingsGroupId.dataSecurity,
   icon: Icons.system_update_alt,
   title: '更新设置',
-  subtitle: '启动时检查更新，也能手动检查',
+  subtitle: '自动检查、手动检查',
   sections: <SettingSectionSpec>[
     // 一页只有一个开关 + 一个按钮时，不该分成两段（每段各带标题与说明，
     // 层级比内容还重）。合成一段：自动检查在前，手动检查在后。
@@ -98,13 +96,10 @@ final FieldsEntry updateCheckEntry = FieldsEntry(
       id: 'updateCheck.auto',
       icon: Icons.system_update_alt,
       title: '更新检查',
-      description: '有新版时弹窗，也可随时手动查一次。',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'updateCheck.updateCheckEnabled',
           title: _autoTitle,
-          subtitle: _autoSubtitle,
-          hint: _autoHint,
           key: 'updateCheckEnabled',
           defaultValue: true,
         ),

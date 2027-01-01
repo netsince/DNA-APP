@@ -33,7 +33,7 @@ class StorageTextsZh implements StorageTexts {
   String ttsCacheName(int count) => '合成语音缓存（$count 个音频）';
 
   @override
-  String ttsCacheNote() => '听过的台词，再听不用重新合成';
+  String ttsCacheNote() => '已合成的语音文件';
 
   @override
   String attachmentHashOnlyNote() => '附件（只有哈希名）';
@@ -42,13 +42,13 @@ class StorageTextsZh implements StorageTexts {
   String attachmentChatNote() => '聊天附件';
 
   @override
-  String backupsNote() => '自动备份（可以自己删）';
+  String backupsNote() => '自动备份';
 
   @override
   String legacySttName() => '旧版语音输入模型（已废弃）';
 
   @override
-  String legacySttNote(int count) => '$count 个文件，可以删';
+  String legacySttNote(int count) => '$count 个文件，可删除';
 
   @override
   String dbFileNote() => '数据库文件';
@@ -67,7 +67,7 @@ class StorageTextsZh implements StorageTexts {
   String attachmentIndexWeb() => '附件索引（网页版）';
 
   @override
-  String unownedCharacterNote() => '认不出属于哪个角色';
+  String unownedCharacterNote() => '未关联角色';
 
   @override
   String missingCharacterNote() => '找不到对应的角色卡';
@@ -89,5 +89,5 @@ class StorageTextsZh implements StorageTexts {
       '资料 ${formatStorageBytes(bytes)}';
 
   @override
-  String characterNoMedia() => '没有图片/音乐';
+  String characterNoMedia() => '无图片或音乐';
 }

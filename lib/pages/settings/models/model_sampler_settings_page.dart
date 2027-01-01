@@ -182,7 +182,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
         actions: <Widget>[
           TextButton(
             onPressed: _resetToDefault,
-            child: const FitText('重置默认'),
+            child: const FitText('恢复默认'),
           ),
           IconButton(
             icon: const Icon(Icons.check),
@@ -200,7 +200,6 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
             SettingSection(
               icon: Icons.auto_awesome_outlined,
               title: '常见场景预设',
-              description: '按任务类型一键套用参数组合。',
               children: <Widget>[
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -266,7 +265,6 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
             SettingSection(
               icon: Icons.thermostat_outlined,
               title: '基础随机性',
-              description: '决定输出有多发散。',
               children: <Widget>[
                 CollapsibleDoubleSetting(
                   title: '温度 (Temperature)',
@@ -274,7 +272,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
                   min: 0.0,
                   max: 2.0,
                   divisions: 40,
-                  helper: '越低越确定，越高越有创意。默认 0.70。',
+                  helper: '数值越高，回复越多样。默认 0.70。',
                   onChanged: (double v) => setState(() => _temperature = v),
                 ),
                 CollapsibleDoubleSetting(
@@ -283,7 +281,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
                   min: 0.01,
                   max: 1.0,
                   divisions: 99,
-                  helper: '只从累积概率达到 P 的候选词里采样。默认 1.00（全选）。',
+                  helper: '按累积概率 P 筛选候选词。默认 1.00。',
                   onChanged: (double v) => setState(() => _topP = v),
                 ),
                 CollapsibleDoubleSetting(
@@ -310,11 +308,10 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
               ],
             ),
 
-            // ===== 3. 防复读与惩罚(每个参数独立折叠) =====
+            // ===== 3. 重复控制(每个参数独立折叠) =====
             SettingSection(
               icon: Icons.repeat_on_outlined,
-              title: '防复读与惩罚',
-              description: '抑制重复用词与复读。',
+              title: '重复控制',
               children: <Widget>[
                 CollapsibleDoubleSetting(
                   title: '频率惩罚 (Frequency Penalty)',
@@ -322,7 +319,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
                   min: -2.0,
                   max: 2.0,
                   divisions: 40,
-                  helper: '按词在文本中出现的频次施加惩罚。越高越不易重复。默认 0.00。',
+                  helper: '降低高频词的重复概率。默认 0.00。',
                   onChanged: (double v) => setState(() => _frequencyPenalty = v),
                 ),
                 CollapsibleDoubleSetting(
@@ -331,7 +328,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
                   min: -2.0,
                   max: 2.0,
                   divisions: 40,
-                  helper: '词出现过就施加惩罚。越高越倾向引入新话题。默认 0.00。',
+                  helper: '降低已用词的权重，鼓励新话题。默认 0.00。',
                   onChanged: (double v) => setState(() => _presencePenalty = v),
                 ),
                 CollapsibleDoubleSetting(
@@ -340,7 +337,7 @@ class _ModelSamplerSettingsPageState extends State<ModelSamplerSettingsPage> {
                   min: 1.0,
                   max: 2.0,
                   divisions: 50,
-                  helper: '对已出现词的硬性惩罚。1.00 表示无惩罚。默认 1.00。',
+                  helper: '降低已用词的权重。默认 1.00，表示无惩罚。',
                   onChanged: (double v) => setState(() => _repetitionPenalty = v),
                 ),
               ],
