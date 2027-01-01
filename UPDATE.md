@@ -5,3 +5,4 @@
 - Add: 支持 iOS 系统。
 - Add: 新增可选的「剧情时间」功能。(ULTRA @BIANCA-LFFX)
 - Edit: 优化设置页使用体验。
+- Edit: 更改自动备份的输出路径。
