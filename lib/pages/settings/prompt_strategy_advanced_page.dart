@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'settings_anchor.dart';
+
 import 'package:dna/theme/tokens.dart';
 import 'package:dna/widgets/app_content_frame.dart';
 
@@ -8,6 +10,7 @@ import '../../models/strategy_conflicts.dart';
 import '../../pages/chat/chat_system_prompt.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/strategy_rows.dart';
+
 import 'package:dna/widgets/fit_text.dart';
 
 /// 设置 → 提示词策略 → 高级。
@@ -16,7 +19,12 @@ import 'package:dna/widgets/fit_text.dart';
 /// 这里的每一项都是**可选的**：不选就不写进提示词，行为与升级前一致。
 /// 角色卡与世界卡可以各自覆盖其中与自己相关的那部分。
 class PromptStrategyAdvancedPage extends StatefulWidget {
-  const PromptStrategyAdvancedPage({super.key, required this.controller});
+  const PromptStrategyAdvancedPage({
+    super.key,
+    required this.controller,
+    this.focusItemId,
+  });
+  final String? focusItemId;
 
   final AppController controller;
 
@@ -209,7 +217,7 @@ class _PromptStrategyAdvancedPageState
 
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('高级'),
+        title: const FitText('叙事细节'),
         actions: <Widget>[
           IconButton(
             tooltip: '提示词预览',
@@ -220,359 +228,420 @@ class _PromptStrategyAdvancedPageState
       ),
       body: AppContentFrame(
         maxWidth: AppSize.pageMaxWidth,
-        child: ListView(
+        child: settingsList(
+          target: widget.focusItemId,
           padding: AppInsets.page,
           children: <Widget>[
             if (conflicts.isNotEmpty) ...<Widget>[
               _ConflictCard(conflicts: conflicts),
               AppSpacing.hLg,
             ],
-            _Section(
-              icon: Icons.auto_awesome_outlined,
-              title: '预设方案',
-              description: '一次配好整组细节项；不点就一直保持未设置。',
-              children: <Widget>[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    ChoiceChip(
-                      label: const FitText('清除'),
-                      selected: _d.isEmpty,
-                      onSelected: (bool v) {
-                        if (v) _applyPreset(null);
-                      },
-                    ),
-                    for (final StrategyPreset preset in StrategyPreset.values)
+            anchorSetting(
+              widget.focusItemId,
+              'preset',
+              _Section(
+                icon: Icons.auto_awesome_outlined,
+                title: '预设方案',
+                description: '仅修改叙事细节，不影响回复长度和内容尺度',
+                children: <Widget>[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
                       ChoiceChip(
-                        label: FitText(preset.label),
-                        selected: false,
+                        label: const FitText('清除'),
+                        selected: _d.isEmpty,
                         onSelected: (bool v) {
-                          if (v) _applyPreset(preset);
+                          if (v) _applyPreset(null);
                         },
                       ),
-                  ],
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _Section(
-              icon: Icons.visibility_outlined,
-              title: '视角与人称',
-              description: '故事由谁来看、用什么人称讲。',
-              children: <Widget>[
-                StrategyEnumRow<Pov>(
-                  bottomSpacing: 0,
-                  values: Pov.values,
-                  selected: _d.pov,
-                  labelOf: (Pov v) => v.label,
-                  onChanged: (Pov? v) => _updateDetails(_d.copyWith(pov: v)),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _Section(
-              icon: Icons.menu_book_outlined,
-              title: '叙事结构',
-              description: '故事按什么架子排；「本段目标」写一句就够。',
-              children: <Widget>[
-                StrategyEnumRow<NarrativeStructure>(
-                  bottomSpacing: 0,
-                  values: NarrativeStructure.values,
-                  selected: _d.narrativeStructure,
-                  labelOf: (NarrativeStructure v) => v.label,
-                  onChanged: (NarrativeStructure? v) =>
-                      _updateDetails(_d.copyWith(narrativeStructure: v)),
-                ),
-                AppSpacing.hSm,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _goalCtrl,
-  label: '本段目标（可选）',
-  hint: '如：让两人第一次正面交锋',
-  onSubmitted: (String v) =>
-                      _updateDetails(_d.copyWith(structureGoal: _parseText(v))),
-),
-              ],
-            ),
-            AppSpacing.hLg,
-            _Section(
-              icon: Icons.timeline_outlined,
-              title: '节奏与张力',
-              description: '事件推进的快慢，以及紧张感怎么起伏。',
-              children: <Widget>[
-                StrategyEnumRow<Pacing>(
-                  bottomSpacing: 0,
-                  values: Pacing.values,
-                  selected: _d.pacing,
-                  labelOf: (Pacing v) => v.label,
-                  onChanged: (Pacing? v) =>
-                      _updateDetails(_d.copyWith(pacing: v)),
-                ),
-                AppSpacing.hSm,
-                StrategyEnumRow<TensionCurve>(
-                  bottomSpacing: 0,
-                  values: TensionCurve.values,
-                  selected: _d.tensionCurve,
-                  labelOf: (TensionCurve v) => v.label,
-                  onChanged: (TensionCurve? v) =>
-                      _updateDetails(_d.copyWith(tensionCurve: v)),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _Section(
-              icon: Icons.unfold_more_outlined,
-              title: '信息揭示',
-              description: '底细什么时候给、一次给多少。',
-              children: <Widget>[
-                StrategyEnumRow<Reveal>(
-                  bottomSpacing: 0,
-                  values: Reveal.values,
-                  selected: _d.reveal,
-                  labelOf: (Reveal v) => v.label,
-                  onChanged: (Reveal? v) =>
-                      _updateDetails(_d.copyWith(reveal: v)),
-                ),
-                AppSpacing.hSm,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _revealMaxCtrl,
-  label: '每轮最多揭示几条（留空不限制）',
-  numeric: true,
-  onSubmitted: (String v) => _updateDetails(
-                    _d.copyWith(revealMaxPerTurn: _parseInt(v)),
+                      for (final StrategyPreset preset in StrategyPreset.values)
+                        ChoiceChip(
+                          label: FitText(preset.label),
+                          selected: false,
+                          onSelected: (bool v) {
+                            if (v) _applyPreset(preset);
+                          },
+                        ),
+                    ],
                   ),
-),
-              ],
+                ],
+              ),
             ),
             AppSpacing.hLg,
-            _Section(
-              icon: Icons.flash_on_outlined,
-              title: '冲突来源',
-              description: '「有冲突」不够，得知道冲突从哪来。',
-              children: <Widget>[
-                StrategyEnumRow<ConflictSource>(
-                  bottomSpacing: 0,
-                  values: ConflictSource.values,
-                  selected: _d.conflictPrimary,
-                  labelOf: (ConflictSource v) => v.label,
-                  onChanged: (ConflictSource? v) =>
-                      _updateDetails(_d.copyWith(conflictPrimary: v)),
-                ),
-                AppSpacing.hSm,
-                StrategyEnumRow<ConflictSource>(
-                  bottomSpacing: 0,
-                  values: ConflictSource.values,
-                  selected: _d.conflictSecondary,
-                  labelOf: (ConflictSource v) => '次要：${v.label}',
-                  onChanged: (ConflictSource? v) =>
-                      _updateDetails(_d.copyWith(conflictSecondary: v)),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.flag_outlined,
-              title: '结局收束',
-              description: '这一段怎么落地、要不要留钩子。',
-              children: <Widget>[
-                StrategyEnumRow<EndingStyle>(
-                  bottomSpacing: 0,
-                  values: EndingStyle.values,
-                  selected: _d.endingStyle,
-                  labelOf: (EndingStyle v) => v.label,
-                  onChanged: (EndingStyle? v) =>
-                      _updateDetails(_d.copyWith(endingStyle: v)),
-                ),
-                StrategyTriSwitchRow(
-                  bottomSpacing: 0,
-                  title: '结尾留钩子',
-                  value: _d.closureHook,
-                  onChanged: (bool? v) =>
-                      _updateDetails(_d.copyWith(closureHook: v)),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.landscape_outlined,
-              title: '环境设定',
-              description: '场景的时间、天气，以及要不要写环境。',
-              children: <Widget>[
-                StrategyTriSwitchRow(
-                  bottomSpacing: 0,
-                  title: '主动描写环境',
-                  value: _d.ambientEnabled,
-                  onChanged: (bool? v) =>
-                      _updateDetails(_d.copyWith(ambientEnabled: v)),
-                ),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _ambientTimeCtrl,
-  label: '时间（可选）',
-  hint: '如：深夜、黄昏',
-  onSubmitted: (String v) =>
-                      _updateDetails(_d.copyWith(ambientTime: _parseText(v))),
-),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _ambientWeatherCtrl,
-  label: '天气（可选）',
-  hint: '如：细雨、闷热',
-  onSubmitted: (String v) => _updateDetails(
-                    _d.copyWith(ambientWeather: _parseText(v)),
+            anchorSetting(
+              widget.focusItemId,
+              'pov',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'pov',
+                icon: Icons.visibility_outlined,
+                title: '视角与人称',
+                description: '叙述者与叙事人称',
+                children: <Widget>[
+                  StrategyEnumRow<Pov>(
+                    bottomSpacing: 0,
+                    values: Pov.values,
+                    selected: _d.pov,
+                    labelOf: (Pov v) => v.label,
+                    onChanged: (Pov? v) => _updateDetails(_d.copyWith(pov: v)),
                   ),
-),
-              ],
+                ],
+              ),
             ),
             AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.groups_outlined,
-              title: '配角与调度',
-              description: '同场能有几个配角，以及能不能由 AI 代演。',
-              children: <Widget>[
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _npcMaxCtrl,
-  label: '同场最多几个配角（留空不限制）',
-  numeric: true,
-  onSubmitted: (String v) =>
-                      _updateDetails(_d.copyWith(npcMax: _parseInt(v))),
-),
-                StrategyTriSwitchRow(
-                  bottomSpacing: 0,
-                  title: 'AI 可以代演配角',
-                  value: _d.aiPlaysNpc,
-                  onChanged: (bool? v) =>
-                      _updateDetails(_d.copyWith(aiPlaysNpc: v)),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.text_fields_outlined,
-              title: '文风与句式',
-              description: '句子长短、比喻密度、幽默与对白占比。',
-              children: <Widget>[
-                StrategyLevelRow(
-                  title: '句长（1 短 → 5 长）',
-                  selected: _d.sentenceLength,
-                  onChanged: (int? v) =>
-                      _updateDetails(_d.copyWith(sentenceLength: v)),
-                ),
-                StrategyLevelRow(
-                  title: '每段比喻数',
-                  selected: _d.metaphorPerParagraph,
-                  onChanged: (int? v) =>
-                      _updateDetails(_d.copyWith(metaphorPerParagraph: v)),
-                ),
-                StrategyLevelRow(
-                  title: '幽默度',
-                  selected: _d.humorLevel,
-                  onChanged: (int? v) =>
-                      _updateDetails(_d.copyWith(humorLevel: v)),
-                ),
-                StrategyLevelRow(
-                  title: '对白占比（每档 +20%）',
-                  selected: _d.dialogueRatio == null
-                      ? null
-                      : (_d.dialogueRatio! / 20).round(),
-                  onChanged: (int? v) => _updateDetails(
-                    _d.copyWith(dialogueRatio: v == null ? null : v * 20),
+            anchorSetting(
+              widget.focusItemId,
+              'structure',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'structure',
+                icon: Icons.menu_book_outlined,
+                title: '叙事结构',
+                description: '情节结构与本段目标',
+                children: <Widget>[
+                  StrategyEnumRow<NarrativeStructure>(
+                    bottomSpacing: 0,
+                    values: NarrativeStructure.values,
+                    selected: _d.narrativeStructure,
+                    labelOf: (NarrativeStructure v) => v.label,
+                    onChanged: (NarrativeStructure? v) =>
+                        _updateDetails(_d.copyWith(narrativeStructure: v)),
                   ),
-                ),
-              ],
-            ),
-            AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.record_voice_over_outlined,
-              title: '角色口吻',
-              description: '称呼、口头禅与必须守住的特质。',
-              children: <Widget>[
-                StrategyEnumRow<EmotionTone>(
-                  bottomSpacing: 0,
-                  values: EmotionTone.values,
-                  selected: _d.emotionTone,
-                  labelOf: (EmotionTone v) => v.label,
-                  onChanged: (EmotionTone? v) =>
-                      _updateDetails(_d.copyWith(emotionTone: v)),
-                ),
-                StrategyLevelRow(
-                  title: '情绪强度',
-                  selected: _d.emotionIntensity,
-                  onChanged: (int? v) =>
-                      _updateDetails(_d.copyWith(emotionIntensity: v)),
-                ),
-                StrategyEnumRow<AddressMode>(
-                  bottomSpacing: 0,
-                  values: AddressMode.values,
-                  selected: _d.addressMode,
-                  labelOf: (AddressMode v) => v.label,
-                  onChanged: (AddressMode? v) =>
-                      _updateDetails(_d.copyWith(addressMode: v)),
-                ),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _voiceCtrl,
-  label: '口吻样本（可选）',
-  hint: '一句它平时会说的话',
-  maxLines: 3,
-  onSubmitted: (String v) => _updateDetails(
-                    _d.copyWith(anchorVoiceSample: _parseText(v)),
-                  ),
-),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _catchCtrl,
-  label: '口头禅（逗号分隔，留空不设置）',
-  onSubmitted: (String v) => _updateDetails(
-                    _d.copyWith(
-                      catchphrases: _split(v).isEmpty ? null : _split(v),
+                  AppSpacing.hSm,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _goalCtrl,
+                    label: '本段目标（可选）',
+                    hint: '如：让两人第一次正面交锋',
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(structureGoal: _parseText(v)),
                     ),
                   ),
-),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _anchorCtrl,
-  label: '必须守住的特质（逗号分隔）',
-  onSubmitted: (String v) => _updateDetails(
-                    _d.copyWith(
-                      anchorTraits: _split(v).isEmpty ? null : _split(v),
-                    ),
-                  ),
-),
-              ],
+                ],
+              ),
             ),
             AppSpacing.hLg,
-            _FoldSection(
-              icon: Icons.spa_outlined,
-              title: '意象母题',
-              description: '反复出现的意象，用来做暗线。',
-              children: <Widget>[
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _motifCtrl,
-  label: '母题（可选）',
-  hint: '如：雨、钟表、旧照片',
-  onSubmitted: (String v) =>
-                      _updateDetails(_d.copyWith(motifName: _parseText(v))),
-),
-                AppSpacing.hXs,
-StrategyTextFieldRow(
-  bottomSpacing: 0,
-  controller: _motifEveryCtrl,
-  label: '大约每几段出现一次（留空不限制）',
-  numeric: true,
-  onSubmitted: (String v) =>
-                      _updateDetails(_d.copyWith(motifEveryN: _parseInt(v))),
-),
-              ],
+            anchorSetting(
+              widget.focusItemId,
+              'pacing',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'pacing',
+                icon: Icons.timeline_outlined,
+                title: '节奏与张力',
+                description: '情节推进速度与张力变化',
+                children: <Widget>[
+                  StrategyEnumRow<Pacing>(
+                    bottomSpacing: 0,
+                    values: Pacing.values,
+                    selected: _d.pacing,
+                    labelOf: (Pacing v) => v.label,
+                    onChanged: (Pacing? v) =>
+                        _updateDetails(_d.copyWith(pacing: v)),
+                  ),
+                  AppSpacing.hSm,
+                  StrategyEnumRow<TensionCurve>(
+                    bottomSpacing: 0,
+                    values: TensionCurve.values,
+                    selected: _d.tensionCurve,
+                    labelOf: (TensionCurve v) => v.label,
+                    onChanged: (TensionCurve? v) =>
+                        _updateDetails(_d.copyWith(tensionCurve: v)),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'reveal',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'reveal',
+                icon: Icons.unfold_more_outlined,
+                title: '信息揭示',
+                description: '揭示时机与每轮信息量',
+                children: <Widget>[
+                  StrategyEnumRow<Reveal>(
+                    bottomSpacing: 0,
+                    values: Reveal.values,
+                    selected: _d.reveal,
+                    labelOf: (Reveal v) => v.label,
+                    onChanged: (Reveal? v) =>
+                        _updateDetails(_d.copyWith(reveal: v)),
+                  ),
+                  AppSpacing.hSm,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _revealMaxCtrl,
+                    label: '每轮揭示条数上限（留空不限）',
+                    numeric: true,
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(revealMaxPerTurn: _parseInt(v)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'conflict',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'conflict',
+                icon: Icons.flash_on_outlined,
+                title: '冲突来源',
+                description: '主要冲突与次要冲突',
+                children: <Widget>[
+                  StrategyEnumRow<ConflictSource>(
+                    bottomSpacing: 0,
+                    values: ConflictSource.values,
+                    selected: _d.conflictPrimary,
+                    labelOf: (ConflictSource v) => v.label,
+                    onChanged: (ConflictSource? v) =>
+                        _updateDetails(_d.copyWith(conflictPrimary: v)),
+                  ),
+                  AppSpacing.hSm,
+                  StrategyEnumRow<ConflictSource>(
+                    bottomSpacing: 0,
+                    values: ConflictSource.values,
+                    selected: _d.conflictSecondary,
+                    labelOf: (ConflictSource v) => '次要：${v.label}',
+                    onChanged: (ConflictSource? v) =>
+                        _updateDetails(_d.copyWith(conflictSecondary: v)),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'ending',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'ending',
+                icon: Icons.flag_outlined,
+                title: '结局收束',
+                description: '结尾方式与悬念',
+                children: <Widget>[
+                  StrategyEnumRow<EndingStyle>(
+                    bottomSpacing: 0,
+                    values: EndingStyle.values,
+                    selected: _d.endingStyle,
+                    labelOf: (EndingStyle v) => v.label,
+                    onChanged: (EndingStyle? v) =>
+                        _updateDetails(_d.copyWith(endingStyle: v)),
+                  ),
+                  StrategyTriSwitchRow(
+                    bottomSpacing: 0,
+                    title: '结尾保留悬念',
+                    value: _d.closureHook,
+                    onChanged: (bool? v) =>
+                        _updateDetails(_d.copyWith(closureHook: v)),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'ambient',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'ambient',
+                icon: Icons.landscape_outlined,
+                title: '环境设定',
+                description: '时间、天气与环境描写',
+                children: <Widget>[
+                  StrategyTriSwitchRow(
+                    bottomSpacing: 0,
+                    title: '主动描写环境',
+                    value: _d.ambientEnabled,
+                    onChanged: (bool? v) =>
+                        _updateDetails(_d.copyWith(ambientEnabled: v)),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _ambientTimeCtrl,
+                    label: '时间（可选）',
+                    hint: '如：深夜、黄昏',
+                    onSubmitted: (String v) =>
+                        _updateDetails(_d.copyWith(ambientTime: _parseText(v))),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _ambientWeatherCtrl,
+                    label: '天气（可选）',
+                    hint: '如：细雨、闷热',
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(ambientWeather: _parseText(v)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'npc',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'npc',
+                icon: Icons.groups_outlined,
+                title: '配角与调度',
+                description: '配角数量与 AI 代演',
+                children: <Widget>[
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _npcMaxCtrl,
+                    label: '同场配角上限（留空不限）',
+                    numeric: true,
+                    onSubmitted: (String v) =>
+                        _updateDetails(_d.copyWith(npcMax: _parseInt(v))),
+                  ),
+                  StrategyTriSwitchRow(
+                    bottomSpacing: 0,
+                    title: '允许 AI 代演配角',
+                    value: _d.aiPlaysNpc,
+                    onChanged: (bool? v) =>
+                        _updateDetails(_d.copyWith(aiPlaysNpc: v)),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'writing',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'writing',
+                icon: Icons.text_fields_outlined,
+                title: '文风与句式',
+                description: '句长、比喻、幽默度与对白占比',
+                children: <Widget>[
+                  StrategyLevelRow(
+                    title: '句长（1 短 → 5 长）',
+                    selected: _d.sentenceLength,
+                    onChanged: (int? v) =>
+                        _updateDetails(_d.copyWith(sentenceLength: v)),
+                  ),
+                  StrategyLevelRow(
+                    title: '每段比喻数',
+                    selected: _d.metaphorPerParagraph,
+                    onChanged: (int? v) =>
+                        _updateDetails(_d.copyWith(metaphorPerParagraph: v)),
+                  ),
+                  StrategyLevelRow(
+                    title: '幽默度',
+                    selected: _d.humorLevel,
+                    onChanged: (int? v) =>
+                        _updateDetails(_d.copyWith(humorLevel: v)),
+                  ),
+                  StrategyLevelRow(
+                    title: '对白占比（每档 +20%）',
+                    selected: _d.dialogueRatio == null
+                        ? null
+                        : (_d.dialogueRatio! / 20).round(),
+                    onChanged: (int? v) => _updateDetails(
+                      _d.copyWith(dialogueRatio: v == null ? null : v * 20),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'voice',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'voice',
+                icon: Icons.record_voice_over_outlined,
+                title: '角色口吻',
+                description: '称呼、口头禅与角色特质',
+                children: <Widget>[
+                  StrategyEnumRow<EmotionTone>(
+                    bottomSpacing: 0,
+                    values: EmotionTone.values,
+                    selected: _d.emotionTone,
+                    labelOf: (EmotionTone v) => v.label,
+                    onChanged: (EmotionTone? v) =>
+                        _updateDetails(_d.copyWith(emotionTone: v)),
+                  ),
+                  StrategyLevelRow(
+                    title: '情绪强度',
+                    selected: _d.emotionIntensity,
+                    onChanged: (int? v) =>
+                        _updateDetails(_d.copyWith(emotionIntensity: v)),
+                  ),
+                  StrategyEnumRow<AddressMode>(
+                    bottomSpacing: 0,
+                    values: AddressMode.values,
+                    selected: _d.addressMode,
+                    labelOf: (AddressMode v) => v.label,
+                    onChanged: (AddressMode? v) =>
+                        _updateDetails(_d.copyWith(addressMode: v)),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _voiceCtrl,
+                    label: '口吻样本（可选）',
+                    hint: '输入角色的典型台词',
+                    maxLines: 3,
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(anchorVoiceSample: _parseText(v)),
+                    ),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _catchCtrl,
+                    label: '口头禅（逗号分隔）',
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(
+                        catchphrases: _split(v).isEmpty ? null : _split(v),
+                      ),
+                    ),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _anchorCtrl,
+                    label: '固定特质（逗号分隔）',
+                    onSubmitted: (String v) => _updateDetails(
+                      _d.copyWith(
+                        anchorTraits: _split(v).isEmpty ? null : _split(v),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.hLg,
+            anchorSetting(
+              widget.focusItemId,
+              'motif',
+              _FoldSection(
+                initiallyExpanded: widget.focusItemId == 'motif',
+                icon: Icons.spa_outlined,
+                title: '意象母题',
+                description: '重复意象与出现频率',
+                children: <Widget>[
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _motifCtrl,
+                    label: '母题（可选）',
+                    hint: '如：雨、钟表、旧照片',
+                    onSubmitted: (String v) =>
+                        _updateDetails(_d.copyWith(motifName: _parseText(v))),
+                  ),
+                  AppSpacing.hXs,
+                  StrategyTextFieldRow(
+                    bottomSpacing: 0,
+                    controller: _motifEveryCtrl,
+                    label: '出现间隔（段，留空不限）',
+                    numeric: true,
+                    onSubmitted: (String v) =>
+                        _updateDetails(_d.copyWith(motifEveryN: _parseInt(v))),
+                  ),
+                ],
+              ),
             ),
             AppSpacing.hLg,
             FilledButton.tonalIcon(
@@ -580,7 +649,8 @@ StrategyTextFieldRow(
               icon: const Icon(Icons.description_outlined, size: 18),
               label: const FitText('预览最终提示词'),
             ),
-            AppSpacing.hLg,        ],
+            AppSpacing.hLg,
+          ],
         ),
       ),
     );
@@ -610,7 +680,9 @@ class _Section extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
+        side: BorderSide(
+          color: cs.outlineVariant.withValues(alpha: AppAlpha.half),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -623,9 +695,7 @@ class _Section extends StatelessWidget {
                 const SizedBox(width: 8),
                 FitText(
                   title,
-                  style: ts.titleMedium?.copyWith(
-                    fontWeight: AppWeight.medium,
-                  ),
+                  style: ts.titleMedium?.copyWith(fontWeight: AppWeight.medium),
                 ),
               ],
             ),
@@ -683,10 +753,7 @@ class _ConflictCard extends StatelessWidget {
             for (final String line in conflicts)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: FitText(
-                  '· $line',
-                  style: ts.bodySmall,
-                ),
+                child: FitText('· $line', style: ts.bodySmall),
               ),
           ],
         ),
@@ -697,7 +764,9 @@ class _ConflictCard extends StatelessWidget {
 
 /// 折叠的分区：默认收起，展开才看到细项。
 class _FoldSection extends StatelessWidget {
+  final bool initiallyExpanded;
   const _FoldSection({
+    required this.initiallyExpanded,
     required this.icon,
     required this.title,
     required this.description,
@@ -718,10 +787,13 @@ class _FoldSection extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: AppAlpha.half)),
+        side: BorderSide(
+          color: cs.outlineVariant.withValues(alpha: AppAlpha.half),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
         leading: Icon(icon, color: cs.primary, size: 20),
         title: FitText(
           title,

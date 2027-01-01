@@ -309,7 +309,6 @@ class _ModelEditPageState extends State<ModelEditPage> {
               SettingSection(
                 icon: Icons.badge_outlined,
                 title: '模型预设信息',
-                description: '这个预设怎么称呼、走哪家服务。',
                 children: <Widget>[
                   // 模型别名
                   TextFormField(
@@ -319,7 +318,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       labelText: '模型别名',
                       hintText: '例如 GPT-4o 常用 / 思考模型',
                       border: const OutlineInputBorder(),
-                      helperText: _isDefault ? '默认模型别名固定为“默认”，不可修改' : null,
+                      helperText: _isDefault ? '默认模型不可重命名' : null,
                     ),
                     validator: (value) {
                       if (_isDefault) return null;
@@ -327,7 +326,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       if (v.isEmpty) return '请输入模型别名';
                       final exists = widget.controller.settings.models
                           .any((m) => m.alias == v && m.id != widget.existingConfig?.id);
-                      if (exists) return '该别名已被使用，请换一个';
+                      if (exists) return '别名已存在';
                       return null;
                     },
                   ),
@@ -387,7 +386,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                     child: TextButton.icon(
                       onPressed: _fetchingModels ? null : _fetchOnlineModels,
                       icon: const Icon(Icons.download_rounded, size: AppSize.iconInline),
-                      label: const FitText('从服务商拉取模型列表'),
+                      label: const FitText('获取模型列表'),
                     ),
                   ),
                 ],
@@ -398,7 +397,6 @@ class _ModelEditPageState extends State<ModelEditPage> {
                 SettingSection(
                   icon: Icons.psychology_outlined,
                   title: 'DeepSeek 深度思考模式',
-                  description: '开启后模型先推理再回答。',
                   children: <Widget>[
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -438,11 +436,10 @@ class _ModelEditPageState extends State<ModelEditPage> {
                   ],
                 ),
 
-              // ===== 3. 多模态能力（决定输入栏能不能发图片） =====
+              // ===== 3. 图片输入（决定输入栏能不能发图片） =====
               SettingSection(
                 icon: Icons.image_outlined,
-                title: '多模态能力',
-                description: '决定输入栏能否发图片。',
+                title: '图片输入',
                 children: <Widget>[
                   Wrap(
                     spacing: AppSpacing.sm,
@@ -482,13 +479,12 @@ class _ModelEditPageState extends State<ModelEditPage> {
               SettingSection(
                 icon: Icons.tune_outlined,
                 title: '专属采样参数',
-                description: '只为这个模型单独调参。',
                 children: <Widget>[
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const FitText('为该模型启用专属采样配置'),
+                    title: const FitText('启用专属采样'),
                     subtitle: FitText(
-                      _customSamplingEnabled ? '已启用：覆盖全局设置' : '已关闭：继承全局设置',
+                      _customSamplingEnabled ? '优先使用此模型的参数' : '使用全局参数',
                     ),
                     value: _customSamplingEnabled,
                     onChanged: (v) {

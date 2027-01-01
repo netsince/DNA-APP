@@ -237,25 +237,21 @@ void main() {
     });
 
 
-    test('行内短说明仍是行内（不能被降级成 subtitle 多占一行）', () {
-      for (final String id in <String>[
+    test('含义明确的开关不重复解释标题', () {
+      for (final id in [
         'conversationSend.showParenButton',
         'conversationSend.inspirationIncludeSummary',
         'conversationSend.retrySequential',
+        'appearance.enableCommunity',
+        'security.requireAuthForArchive',
       ]) {
-        final SettingItemSpec item = itemById(id);
-        expect(item, isA<SettingToggle>());
-        expect(
-          (item as SettingToggle).inlineNote,
-          isNotNull,
-          reason: '$id 的行内说明丢了',
-        );
-        expect(
-          item.subtitle,
-          isNull,
-          reason: '$id 又用 subtitle 占了一行 —— 旧版是行内的',
-        );
+        final item = itemById(id) as SettingToggle;
+        expect(item.title, isNotEmpty);
+        expect(item.inlineNote, isNull, reason: id);
+        expect(item.subtitle, isNull, reason: id);
+        expect(item.subtitleOf, isNull, reason: id);
       }
+      expect(itemById('appearance.enableCommunity').title, '社区入口');
     });
 
     test('Beta 徽标：TTS 页的分组标题右侧仍有标记', () {

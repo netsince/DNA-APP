@@ -558,7 +558,9 @@ class CustomEntry extends SettingsEntrySpec {
     super.gate,
     super.statusOf,
     required this.builder,
+    this.focusedBuilder,
   });
 
+  final Widget Function(AppController controller, String target)? focusedBuilder;
   final Widget Function(AppController controller) builder;
 }

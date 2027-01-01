@@ -82,7 +82,7 @@ void main() {
       expect(sections[1].hits.single.entry.id, 'c');
     });
 
-    test('没有使用记录时「常用」有兜底，「最近使用」给提示', () {
+    test('没有使用记录时展示推荐入口，「最近使用」给提示', () {
       final List<SettingsSearchHit> hits = <SettingsSearchHit>[
         hit('a'),
         hit('b'),
@@ -93,12 +93,23 @@ void main() {
         mostUsedIds: const <String>[],
         recentIds: const <String>[],
       );
-      expect(sections.first.title, '常用');
+      expect(sections.first.title, '推荐入口');
       expect(sections.first.hits, isNotEmpty, reason: '新用户也要有东西可点');
       final SettingsSearchSection recent = sections
           .firstWhere((SettingsSearchSection s) => s.title == '最近使用');
       expect(recent.hits, isEmpty);
       expect(recent.hint, isNotNull);
+    });
+
+    test('合并前的历史记录保留顺序并去重', () {
+      final sections = buildSearchSections(
+        hits: [hit('conversationAdvanced'), hit('tts')],
+        query: '',
+        mostUsedIds: ['conversationSort', 'tts'],
+        recentIds: ['storyTime', 'conversationAdvanced'],
+      );
+      expect(sections.first.hits.single.entry.id, 'tts');
+      expect(sections.last.hits.single.entry.id, 'conversationAdvanced');
     });
 
     test('有搜索词：结果按设置分组归并', () {

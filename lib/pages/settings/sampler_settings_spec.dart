@@ -13,6 +13,7 @@ import 'package:dna/utils/ui_feedback.dart';
 import '../../state/app_controller.dart';
 import '../../theme/tokens.dart';
 import 'spec/settings_spec.dart';
+import 'models/model_list_page.dart';
 
 /// 8 个采样参数的默认值，与 AppSettings 的默认值一致。
 const double _kTemperature = 0.7;
@@ -103,11 +104,7 @@ class _PresetRow extends StatelessWidget {
         );
         // await 之后用 context：显式守卫，替代原来的「先抓 messenger」。
         if (!context.mounted) return;
-        showSnack(
-          context,
-          '已应用预设参数',
-          duration: const Duration(seconds: 1),
-        );
+        showSnack(context, '已应用预设参数', duration: const Duration(seconds: 1));
       },
     );
   }
@@ -162,7 +159,7 @@ class _PresetRow extends StatelessWidget {
           _chip(
             context: context,
             icon: Icons.shield_outlined,
-            label: '强力防复读',
+            label: '减少重复',
             temp: 0.7,
             freq: 0.6,
             pres: 0.4,
@@ -183,8 +180,8 @@ final FieldsEntry samplerEntry = FieldsEntry(
   id: 'sampler',
   groupId: SettingsGroupId.ai,
   icon: Icons.tune,
-  title: '采样参数',
-  subtitle: '回复的随机程度与防复读强度',
+  title: '全局采样参数',
+  subtitle: '随机性与重复控制',
   sections: <SettingSectionSpec>[
     SettingSectionSpec(
       id: 'sampler.presets',
@@ -192,12 +189,30 @@ final FieldsEntry samplerEntry = FieldsEntry(
       // 段名原来也叫「场景预设」，与段内第一条同名；段名改成「预设」，
       // 段内那条继续叫「场景预设」——段做分类，条目做身份。
       title: '预设',
-      description: '套用典型场景参数，下方会同步更新。',
       items: <SettingItemSpec>[
+        SettingAction(
+          id: 'sampler.scope',
+          title: '采样范围',
+          searchable: false,
+          builder: (context, c) {
+            if (!c.activeModel.customSamplingEnabled) {
+              return const Text('适用于未指定专属参数的模型');
+            }
+            return ListTile(
+              title: const Text('当前模型已启用专属采样'),
+              subtitle: const Text('已单独设置的参数优先，未设置的参数沿用全局值。'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ModelListPage(controller: c),
+                ),
+              ),
+            );
+          },
+        ),
         SettingAction(
           id: 'sampler.presetRow',
           title: '场景预设',
-          searchable: false,
           builder: (BuildContext context, AppController c) =>
               _PresetRow(controller: c),
         ),
@@ -228,12 +243,11 @@ final FieldsEntry samplerEntry = FieldsEntry(
       id: 'sampler.core',
       icon: Icons.thermostat_outlined,
       title: '核心采样参数',
-      description: '决定回复的随机程度。',
       items: <SettingItemSpec>[
         SettingDouble(
           id: 'sampler.temperature',
           title: '温度 (Temperature)',
-          hint: '越低越稳定，越高越发散',
+          hint: '数值越高，回复越多样',
           key: 'temperature',
           defaultValue: _kTemperature,
           min: 0.0,
@@ -244,7 +258,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.frequencyPenalty',
           title: '频率惩罚 (Frequency Penalty)',
-          hint: '出现越多越降权，抑制复读',
+          hint: '降低高频词的重复概率',
           key: 'frequencyPenalty',
           defaultValue: _kFrequencyPenalty,
           min: 0.0,
@@ -255,7 +269,7 @@ final FieldsEntry samplerEntry = FieldsEntry(
         SettingDouble(
           id: 'sampler.presencePenalty',
           title: '存在惩罚 (Presence Penalty)',
-          hint: '出现过就降权，鼓励新话题',
+          hint: '降低已用词的权重，鼓励新话题',
           key: 'presencePenalty',
           defaultValue: _kPresencePenalty,
           min: 0.0,

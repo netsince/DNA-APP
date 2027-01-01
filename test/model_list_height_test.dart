@@ -5,7 +5,7 @@ import 'package:dna/widgets/model_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 「模型列表不限高」设置项 + [ModelPicker] 高度策略的契约。
+/// 「完整显示模型列表」设置项 + [ModelPicker] 高度策略的契约。
 ///
 /// 默认行为是**限高 240 内部滚动**（模型插件在页面里只占一小块）；
 /// 打开设置后不再封顶，列表高度由模型数量决定、整页滚动。
@@ -117,14 +117,14 @@ void main() {
       final String more =
           File('lib/pages/settings/ai_service_more_page.dart')
               .readAsStringSync();
-      expect(more.contains('模型列表不限高'), isTrue);
+      expect(more.contains('完整显示模型列表'), isTrue);
       expect(more.contains('saveUnboundedModelList'), isTrue);
 
       // 反证：模型选择区里不该再出现这个开关的文案与写入调用。
       final String simple =
           File('lib/pages/settings/ai_service/simple_view.dart')
               .readAsStringSync();
-      expect(simple.contains('模型列表不限高'), isFalse,
+      expect(simple.contains('完整显示模型列表'), isFalse,
           reason: '开关已挪到「界面模式」，不要在模型列表里再出现一份');
     });
   });

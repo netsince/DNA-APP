@@ -22,12 +22,10 @@ void main() {
 
     setUpAll(() {
       pageSrc = File('lib/pages/settings_page.dart').readAsStringSync();
-      catalogSrc = File(
-        'lib/pages/settings/settings_catalog.dart',
-      ).readAsStringSync();
-      searchSrc = File(
-        'lib/pages/settings/settings_search_page.dart',
-      ).readAsStringSync();
+      catalogSrc = File('lib/pages/settings/settings_catalog.dart')
+          .readAsStringSync();
+      searchSrc = File('lib/pages/settings/settings_search_page.dart')
+          .readAsStringSync();
     });
 
     test('已删除两个纯跳板页', () {
@@ -69,27 +67,36 @@ void main() {
       }
     });
 
-    test('分组数为 5，最后一组是「社区与关于」', () {
-      // 2026-11 评审：8 组收到 5 组。原「记忆与上下文」「界面与显示」「关于」
-      // 都只有一个入口，却各占一个组头；语音/外观合成「显示与声音」，
-      // 社区与关于合并，低频项留最后一组。
-      final Set<SettingsGroupId> groups = <SettingsGroupId>{
-        for (final SettingsEntrySpec e in settingsTree) e.groupId,
-      };
-      expect(groups.length, 5);
-      expect(settingsGroups.length, 5);
+    test('主页四组固定顺序，14 个常规入口和条件开放的开发者选项', () {
+      expect(settingsGroups.map((g) => g.title), [
+        'AI 与对话',
+        '聊天',
+        '应用',
+        '数据与支持',
+      ]);
       expect(
-        settingsGroups.last.id,
-        SettingsGroupId.community,
-        reason: '最后一组应为「社区与关于」（低频，沉底）',
+        settingsTree.where((e) => e.visibleWhen == null).map((e) => e.title),
+        [
+          '模型与连接',
+          'AI 回复',
+          '记忆与摘要',
+          '输入与发送',
+          '会话与消息',
+          '聊天外观',
+          '主题与字体',
+          '语音与音乐',
+          '启动与导航',
+          '社区',
+          '备份与恢复',
+          '存储空间',
+          '安全与隐私',
+          '更新与关于',
+        ],
       );
-    });
-
-    // 离线语音输入入口随 STT 移除后为 13 个，加上「存储空间」为 14 个。
-    test('入口总数为 16', () {
-      // 13（STT 移除后）+ 存储空间 = 14；「背景音乐」从语音合成页拆出来后 +1 = 15；
-      // 「会话列表排序」从会话页拆成独立入口后 +1 = 16。
-      expect(settingsTree.length, 16);
+      expect(
+        settingsTree.where((e) => e.visibleWhen != null).single.id,
+        'developer',
+      );
     });
 
     test('入口 id 唯一（搜索与测试靠它定位）', () {

@@ -20,6 +20,25 @@ mixin ChatActions on ChatStateMixin {
     );
   }
 
+  /// 「剧情时间」面板：设定故事里现在几点，或快速前后跳。
+  Future<void> _openStoryTimeSheet() async {
+    final DateTime current = _conversation.storyTime ?? DateTime.now();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (BuildContext sheetContext) => StoryTimeSheet(
+        initial: current,
+        onApply: (DateTime next) async {
+          _conversation = _conversation.copyWith(storyTime: next);
+          await widget.controller.upsertConversation(_conversation);
+        },
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _toggleBackground() async {
     final String next = _conversation.backgroundMode == 'image' ? 'none' : 'image';
     _conversation = _conversation.copyWith(backgroundMode: next);

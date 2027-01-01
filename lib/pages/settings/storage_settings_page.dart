@@ -96,7 +96,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
       builder: (BuildContext dialogContext) => AlertDialog(
         title: const FitText('清理未引用的附件'),
         content: FitText(
-          '有 ${_orphans.length} 个附件已经没有消息在引用了（${formatStorageBytes(_orphanBytes)}）。'
+          '将删除 ${_orphans.length} 个未引用附件（${formatStorageBytes(_orphanBytes)}）。'
           '清理后无法恢复。',
         ),
         actions: <Widget>[
@@ -127,7 +127,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
       showSnack(
         context,
         '已清理 ${result.deleted} 个附件（${formatStorageBytes(result.bytesFreed)}）'
-        '${result.partialsRemoved > 0 ? '，另清掉 ${result.partialsRemoved} 个临时文件' : ''}',
+        '${result.partialsRemoved > 0 ? '，另清理 ${result.partialsRemoved} 个临时文件' : ''}',
       );
       await _scan();
     } catch (e) {
@@ -166,7 +166,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('占用空间'),
+        title: const FitText('存储空间'),
         actions: <Widget>[
           if (_scanning)
             const Padding(
@@ -195,7 +195,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
     final StorageUsageReport? report = _report;
     if (report == null) {
       if (_scanning) {
-        return const AppLoadingState(message: '正在清点文件…');
+        return const AppLoadingState(message: '正在统计存储用量…');
       }
       return AppErrorState(
         message: _error == null ? '扫描失败' : '扫描失败：$_error',
@@ -263,7 +263,7 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
         if (report.unreadableRecords > 0) ...<Widget>[
           AppSpacing.hSm,
           FitText(
-            '有 ${report.unreadableRecords} 条数据读不出来，没算进明细。',
+            '${report.unreadableRecords} 条记录无法读取，未计入明细。',
             style: AppTextStyles.caption(theme).copyWith(color: cs.error),
           ),
         ],
@@ -290,9 +290,6 @@ class _StorageSettingsPageState extends State<StorageSettingsPage> {
               ),
             ),
           ),
-        // 「某一类占了 74%，可我不知道那是什么」——每一类本来就能点进去看
-        // 具体文件，但页面没说。这条只说清「点得开」，不替数据解释来源。
-        const SettingHint('点任一类可看里面具体是哪些文件'),
       ],
     );
   }
@@ -509,7 +506,7 @@ class _StorageCategoryDetailPageState
       body: items.isEmpty
           ? const AppEmptyState(
               icon: Icons.folder_off_outlined,
-              title: '这一类还是空的',
+              title: '暂无项目',
             )
           : AppContentFrame(
               maxWidth: AppSize.settingsMaxWidth,
@@ -540,7 +537,7 @@ class _StorageCategoryDetailPageState
                     AppSpacing.hXs,
                     FitText(
                       '只列出最大的 ${usage.items.length} 项，其余 '
-                      '${usage.itemCount - usage.items.length} 项没显示。',
+                      '${usage.itemCount - usage.items.length} 项未显示。',
                       style: AppTextStyles.caption(
                         theme,
                       ).copyWith(color: cs.onSurfaceVariant),
@@ -622,7 +619,7 @@ class _WarningBanner extends StatelessWidget {
             AppSpacing.wSm,
             Expanded(
               child: FitText(
-                '$text。下面的数字可能不全，点右上角刷新重试。',
+                '$text。统计可能不完整，请刷新重试。',
                 style: AppTextStyles.caption(
                   theme,
                 ).copyWith(color: cs.onErrorContainer),

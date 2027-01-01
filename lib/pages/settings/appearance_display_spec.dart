@@ -38,7 +38,7 @@ class _AccentColorTile extends StatelessWidget {
     final Color? result = await showDialog<Color>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const FitText('挑选专属主题色'),
+        title: const FitText('选择主题色'),
         content: SingleChildScrollView(
           child: ColorPicker(
             pickerColor: pickerColor,
@@ -86,7 +86,7 @@ class _AccentColorTile extends StatelessWidget {
           border: Border.all(color: cs.outlineVariant),
         ),
       ),
-      title: const FitText('点击挑选颜色'),
+      title: const FitText('选择颜色'),
       onTap: () => _pickColor(context),
     );
   }
@@ -125,18 +125,21 @@ class _AppIconTile extends StatelessWidget {
       title: FitText(option.label),
       subtitle: FitText(
         supported
-            ? (kIsWeb ? '点击更换浏览器标签页图标' : '点击更换桌面启动图标')
+            ? (kIsWeb ? '浏览器标签页图标' : '桌面图标')
             : '当前平台不支持切换',
         style: AppTextStyles.caption(Theme.of(context)).copyWith(
           color: cs.outline,
         ),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => AppIconPage(controller: controller),
-        ),
-      ),
+      enabled: supported,
+      trailing: supported ? const Icon(Icons.chevron_right) : null,
+      onTap: supported
+          ? () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AppIconPage(controller: controller),
+                ),
+              )
+          : null,
     );
   }
 }
@@ -264,7 +267,7 @@ final FieldsEntry appearanceEntry = FieldsEntry(
         SettingInt(
           id: 'appearance.chatMaskStrength',
           title: '背景遮罩强度',
-          subtitle: '数值越大背景越暗、文字越清晰。',
+          subtitle: '数值越大，背景越暗',
           key: 'chatMaskStrength',
           defaultValue: 75,
           min: 0,
@@ -276,7 +279,7 @@ final FieldsEntry appearanceEntry = FieldsEntry(
         SettingInt(
           id: 'appearance.chatBubbleOpacity',
           title: '气泡透明度',
-          subtitle: '数值越小，背景透出越多。',
+          subtitle: '数值越低，气泡越透明',
           key: 'chatBubbleOpacity',
           defaultValue: 100,
           min: 0,
@@ -288,23 +291,20 @@ final FieldsEntry appearanceEntry = FieldsEntry(
         SettingToggle(
           id: 'appearance.halfScreenChat',
           title: '半屏聊天',
-          subtitle: '只占下半屏，上面留给立绘。',
+          subtitle: '聊天内容显示在屏幕下半部',
           key: 'halfScreenChat',
         ),
         SettingToggle(
-          // key 保留旧名（持久化兼容）；语义已从「滚动自动切换」改成
-          // 「顶栏是否显示展开按钮」—— 自动切换的布局变化按审计删掉了，
-          // 留一个没有效果的开关比没有开关更糟。
           id: 'appearance.dynamicHalfScreen',
-          title: '顶栏显示展开按钮',
+          title: '浏览历史消息时自动展开',
+          subtitle: '返回最新消息时恢复半屏',
           key: 'dynamicHalfScreen',
           visibleWhen: (SettingsRuntime r) => r.settings.halfScreenChat,
         ),
         SettingInt(
           // 「提示条停留时长」原来挂在「字体」段：它和字体无关，是界面反馈。
           id: 'appearance.snackDuration',
-          title: '提示条停留',
-          hint: '底部提示（例如「已复制」）自动消失的时间。',
+          title: '提示条显示时长',
           key: 'snackDurationMs',
           defaultValue: kDefaultSnackDurationMs,
           min: 1000,
@@ -313,7 +313,7 @@ final FieldsEntry appearanceEntry = FieldsEntry(
           unit: '秒',
           editor: NumberEditor.slider,
           saveMode: SettingsSaveMode.onRelease,
-          labelOf: (int ms) => (ms / 1000).toStringAsFixed(1),
+          labelOf: (int ms) => '${(ms / 1000).toStringAsFixed(1)} 秒',
           // 有副作用：改完要立刻应用到 SnackBar 主题，所以走 writeOverride。
           writeOverride: (AppController c, int value) =>
               c.applySnackDuration(value),
@@ -338,7 +338,6 @@ final FieldsEntry appearanceEntry = FieldsEntry(
         SettingToggle(
           id: 'appearance.showMessageAvatar',
           title: '角色头像',
-          subtitle: '显示在气泡左上角。',
           key: 'showMessageAvatar',
         ),
         SettingToggle(
@@ -377,7 +376,6 @@ final FieldsEntry appearanceEntry = FieldsEntry(
               ChoiceOption<String>(
                 value: spec.id,
                 label: spec.label,
-                subtitle: spec.description,
               ),
           ],
         ),
@@ -389,36 +387,34 @@ final FieldsEntry appearanceEntry = FieldsEntry(
         SettingToggle(
           id: 'appearance.showBottomNav',
           title: '底部导航栏',
-          subtitle: '常驻四个主页面。',
           key: 'showBottomNav',
         ),
         SettingToggle(
           id: 'appearance.enableCommunity',
-          title: '社区',
-          subtitle: '关闭后底栏不再显示社区。',
+          title: '社区入口',
           key: 'enableCommunity',
         ),
         SettingToggle(
           id: 'appearance.showExitToMainApp',
           title: '返回主应用按钮',
-          subtitle: '关闭后靠横向滑动或系统返回退出',
+          subtitle: '也可通过滑动手势或系统返回退出',
           key: 'showExitToMainApp',
         ),
         SettingToggle(
           id: 'appearance.chatQuickSidebar',
-          title: '聊天快速切换栏',
-          subtitle: '横屏聊天时左侧显示角色与聊天快捷列表。',
+          title: '横屏会话侧栏',
+          subtitle: '在左侧显示角色和会话列表',
           key: 'chatQuickSidebar',
         ),
         SettingToggle(
           id: 'appearance.chatSwipeSwitch',
-          title: '左右滑动切换',
+          title: '左右滑动切换角色',
           key: 'chatSwipeSwitch',
         ),
         SettingToggle(
           id: 'appearance.showTokenDashboard',
-          title: '记忆容量仪表盘',
-          subtitle: '输入栏上方显示上下文占用。',
+          title: '显示记忆用量',
+          subtitle: '显示在输入栏上方',
           key: 'showTokenDashboard',
         ),
       ],

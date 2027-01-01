@@ -208,6 +208,9 @@ mixin ChatActionsSend on ChatStateMixin {
       authorNote: _effectiveAuthorNote(ta),
       authorNoteInterval: _effectiveAuthorNoteInterval(ta),
       loreText: _loreTextFor(slice.messages),
+      storyTimeText: _storyTimeEnabled
+          ? storyTimePromptText(_conversation.storyTime ?? DateTime.now())
+          : null,
       imageDataUrls: imageDataUrls,
       extraSystemTail: systemTail,
     );
@@ -308,7 +311,18 @@ mixin ChatActionsSend on ChatStateMixin {
       ..._conversation.messages,
       userMessage,
     ];
-    _conversation = _conversation.copyWith(messages: updated);
+    // 剧情时间：每说一轮，故事里也往前走一点（按字数估算，1~30 分钟）。
+    // 开启但还没设过时间时，从「现在」起算 —— 否则开关打开后时钟永远不动。
+    DateTime? advanced = _conversation.storyTime;
+    if (_storyTimeEnabled) {
+      advanced = (advanced ?? DateTime.now()).add(
+        Duration(minutes: storyTimeAdvanceMinutes(text)),
+      );
+    }
+    _conversation = _conversation.copyWith(
+      messages: updated,
+      storyTime: advanced,
+    );
     if (_isGroup) {
       await widget.controller.upsertGroupConversation(_conversation);
     } else {
