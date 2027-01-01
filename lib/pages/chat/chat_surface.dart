@@ -32,6 +32,7 @@
 library;
 
 import 'dart:async';
+import '../settings/settings_catalog.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -76,10 +77,12 @@ import 'chat_token_counter.dart';
 import 'chat_message_slice.dart';
 import 'chat_message_builder.dart';
 import 'chat_system_prompt.dart';
+import 'story_time_prompt.dart';
 import 'world_lorebook.dart';
 import 'state/chat_state.dart';
 import 'state/chat_controller.dart';
 import 'ui/widgets/chat_app_bar.dart';
+import 'ui/widgets/story_time_sheet.dart';
 import 'ui/widgets/animated_background.dart';
 import 'ui/widgets/chat_input_bar.dart';
 import 'ui/widgets/candidate_action_bar.dart';
@@ -910,6 +913,7 @@ class _ChatSurfaceState extends State<ChatSurface>
                       setState(() => _showTokenCounts = !_showTokenCounts),
                   onManageSnapshots: _manageSnapshots,
                   onExport: _exportCurrentConversation,
+                  onSettings:()=>showChatSettings(context,widget.controller),
                   backgroundMode: _conversation.backgroundMode,
                   ta: ta,
                   titleOverride: _isGroup
@@ -920,6 +924,8 @@ class _ChatSurfaceState extends State<ChatSurface>
                   // 沉浸入口收进 ⋮ 菜单（顶栏回到 3 个动作，见 R5）。
                   immersiveHidden: _immersiveUiHidden,
                   onToggleImmersive: _toggleImmersive,
+                  storyTimeEnabled: _storyTimeEnabled,
+                  onOpenStoryTime: _openStoryTimeSheet,
                 ),
             ),
           ),

@@ -76,7 +76,6 @@ class ProviderListBody extends StatelessWidget {
           return const AppEmptyState(
             icon: Icons.hub_outlined,
             title: '暂无服务商',
-            description: '点击下方「添加服务商」新建一个',
           );
         }
 

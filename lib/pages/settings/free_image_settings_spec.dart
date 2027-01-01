@@ -21,19 +21,14 @@ import '../../widgets/setting_section.dart';
 import 'spec/settings_spec.dart';
 
 const String _switchTitle = '自由剪图';
-const String _switchSubtitle = '所有图片编辑器都不再限制比例';
+const String _switchSubtitle = '允许自由调整裁剪比例';
 // 原来这句 43 字，把三个槽位的比例与「锁定」的机制都写进来了；常驻说明
 // 只需要说清「关掉会怎样」。
-const String _switchHint = '关掉后各槽位按固定比例锁定。';
 
 const String _ratioNoticeTitle = '服务端比例校验';
 const String _ratioNoticeBody =
-    '角色卡的形象槽位仍受服务端比例校验：剪成别的比例后，'
-    '发布/保存时会被拒绝并提示所需比例。TA 形象与社区头像不受影响。';
-
-const String _releasedCropTitle = '裁剪界面解锁';
-const String _releasedCropBody =
-    '开启后裁剪界面不再锁定比例，也不再出现比例菜单，可以自由拖拽裁剪框。';
+    '角色卡形象需符合指定比例才能保存或发布。'
+    'TA 形象与社区头像除外。';
 
 /// 自由剪图页的完整声明。
 ///
@@ -50,13 +45,11 @@ final FieldsEntry freeImageCropEntry = FieldsEntry(
       id: 'freeImageCrop.ratio',
       icon: Icons.crop_free,
       title: '裁剪比例',
-      description: '关闭时按各槽位的固定比例锁定。',
       items: <SettingItemSpec>[
         SettingToggle(
           id: 'freeImageCrop.freeImageCrop',
           title: _switchTitle,
           subtitle: _switchSubtitle,
-          hint: _switchHint,
           key: 'freeImageCrop',
         ),
       ],
@@ -64,7 +57,7 @@ final FieldsEntry freeImageCropEntry = FieldsEntry(
     SettingSectionSpec(
       id: 'freeImageCrop.notice',
       icon: Icons.info_outline,
-      title: '补充说明',
+      title: '比例限制',
       items: <SettingItemSpec>[
         SettingAction(
           id: 'freeImageCrop.serverRatioNotice',
@@ -74,13 +67,6 @@ final FieldsEntry freeImageCropEntry = FieldsEntry(
             _ratioNoticeBody,
             icon: Icons.warning_amber_rounded,
           ),
-        ),
-        SettingAction(
-          id: 'freeImageCrop.releasedCropNotice',
-          title: _releasedCropTitle,
-          searchable: false,
-          builder: (BuildContext context, _) =>
-              SettingHint(_releasedCropBody, icon: Icons.crop_free),
         ),
       ],
     ),

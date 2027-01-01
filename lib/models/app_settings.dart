@@ -51,6 +51,7 @@ class AppSettings {
     this.updateCheckEnabled = true,
     this.showTokenDashboard = false,
     this.enableForking = false,
+    this.storyTimeEnabled = false,
     this.enableCommandMacros = true,
     this.enableRegexReplacement = true,
     this.regexRules = const <RegexRule>[],
@@ -130,6 +131,7 @@ class AppSettings {
       chatSwipeSwitch: true,
       showTokenDashboard: false,
       enableForking: false,
+      storyTimeEnabled: false,
       enableCommandMacros: true,
       enableRegexReplacement: true,
       regexRules: <RegexRule>[],
@@ -318,6 +320,14 @@ class AppSettings {
   /// 「从此处分叉」入口，可将该处之后的内容另起一个新会话继续。
   /// 默认关闭，可在「对话与策略」中开启。
   final bool enableForking;
+
+  /// 剧情时间：会话级的虚构时钟，让角色知道「现在几点」。
+  ///
+  /// **默认关闭**。这是「上次的选择」的持久化落点：新会话没有自己的
+  /// 覆盖值（`Conversation.storyTimeEnabled == null`）时就用这个开关，
+  /// 所以上次开了新会话就默认开，上次关了默认关。
+  /// 会话设定里可以单独覆盖（见 `Conversation.storyTimeEnabled`）。
+  final bool storyTimeEnabled;
 
   /// 是否启用命令宏（{{char}}/{{user}}/{{roll}}/{{random}} 等）。默认启用，可禁用。
   final bool enableCommandMacros;
@@ -509,6 +519,7 @@ class AppSettings {
       'chatSwipeSwitch': chatSwipeSwitch,
       'showTokenDashboard': showTokenDashboard,
       'enableForking': enableForking,
+      'storyTimeEnabled': storyTimeEnabled,
       'enableCommandMacros': enableCommandMacros,
       'enableRegexReplacement': enableRegexReplacement,
       'regexRules': regexRules.map((RegexRule r) => r.toJson()).toList(),
@@ -606,6 +617,7 @@ class AppSettings {
       chatSwipeSwitch: (json['chatSwipeSwitch'] as bool?) ?? true,
       showTokenDashboard: (json['showTokenDashboard'] as bool?) ?? false,
       enableForking: (json['enableForking'] as bool?) ?? false,
+      storyTimeEnabled: (json['storyTimeEnabled'] as bool?) ?? false,
       enableCommandMacros: (json['enableCommandMacros'] as bool?) ?? true,
       enableRegexReplacement: (json['enableRegexReplacement'] as bool?) ?? true,
       regexRules: (json['regexRules'] as List<dynamic>?)
@@ -727,6 +739,7 @@ class AppSettings {
     bool? chatSwipeSwitch,
     bool? showTokenDashboard,
     bool? enableForking,
+    bool? storyTimeEnabled,
     bool? enableCommandMacros,
     bool? enableRegexReplacement,
     List<RegexRule>? regexRules,
@@ -810,6 +823,7 @@ class AppSettings {
       chatSwipeSwitch: chatSwipeSwitch ?? this.chatSwipeSwitch,
       showTokenDashboard: showTokenDashboard ?? this.showTokenDashboard,
       enableForking: enableForking ?? this.enableForking,
+      storyTimeEnabled: storyTimeEnabled ?? this.storyTimeEnabled,
       enableCommandMacros: enableCommandMacros ?? this.enableCommandMacros,
       enableRegexReplacement:
           enableRegexReplacement ?? this.enableRegexReplacement,

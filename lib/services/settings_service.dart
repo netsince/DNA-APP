@@ -95,6 +95,7 @@ const Map<String, PrefSpec> kPrefSpecs = <String, PrefSpec>{
   'conversationSortMode': PrefSpec('conversation_sort_mode', SettingsValueKind.text),
   'snackDurationMs': PrefSpec('snack_duration_ms', SettingsValueKind.integer),
   'splashAnimation': PrefSpec('splash_animation', SettingsValueKind.text),
+  'storyTimeEnabled': PrefSpec('story_time_enabled', SettingsValueKind.boolean),
   'summaryTurnInterval': PrefSpec('summary_turn_interval', SettingsValueKind.integer),
   'summaryWordThreshold': PrefSpec('summary_word_threshold', SettingsValueKind.integer),
   'temperature': PrefSpec('temperature', SettingsValueKind.decimal),

@@ -76,7 +76,6 @@ class ModelListBody extends StatelessWidget {
           return const AppEmptyState(
             icon: Icons.psychology_outlined,
             title: '暂无模型预设',
-            description: '点击下方「添加模型预设」新建一个',
           );
         }
 

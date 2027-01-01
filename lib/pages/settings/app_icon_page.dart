@@ -37,7 +37,7 @@ class _AppIconPageState extends State<AppIconPage> {
     if (!mounted) return;
     showSnack(
       context,
-      kIsWeb ? '浏览器标签页图标已切换。' : '应用图标已切换，返回桌面即可看到效果。',
+      kIsWeb ? '浏览器标签页图标已切换。' : '应用图标已更换',
     );
   }
 
@@ -81,8 +81,8 @@ class _AppIconPageState extends State<AppIconPage> {
                             )
                           : FitText(
                               kIsWeb
-                                  ? '选择浏览器标签页上显示的图标，点击后立即应用。'
-                                  : '选择启动器上显示的图标，点击后立即应用。',
+                                  ? '浏览器标签页图标'
+                                  : '桌面图标',
                               style: Theme.of(context)
                                   .textTheme
                                   .bodyMedium

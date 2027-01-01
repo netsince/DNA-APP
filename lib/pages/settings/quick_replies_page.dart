@@ -111,11 +111,10 @@ class _QuickRepliesPageState extends State<QuickRepliesPage> {
             // ===== 用法说明(不再用手写卡片样板) =====
             SettingSection(
               icon: Icons.bolt_outlined,
-              title: '什么是一键快速回复',
-              description: '点一下按钮，就把整句话发出去。',
+              title: '可用变量',
               children: <Widget>[
                 SettingHint(
-                  '{{char}} 当前角色名 · {{user}} 你的昵称 · '
+                  '{{char}} 当前角色名 · {{user}} 用户昵称 · '
                   '{{random 甲|乙}} 随机二选一 · {{newline}} 换行',
                   icon: Icons.help_outline,
                 ),
@@ -126,8 +125,8 @@ class _QuickRepliesPageState extends State<QuickRepliesPage> {
             if (_items.isEmpty)
               AppEmptyState(
                 icon: Icons.flash_on_outlined,
-                title: '还没有快速回复',
-                description: '添加常用短句，聊天时点一下就发送。',
+                title: '暂无快速回复',
+                description: '添加后可在输入栏直接发送。',
                 actionLabel: '新增快速回复',
                 actionIcon: Icons.add,
                 onAction: _add,
@@ -297,7 +296,7 @@ class _QuickReplySheetState extends State<_QuickReplySheet> {
           draft: _draft,
           id: 'label',
           label: '按钮显示文字',
-          hint: '例如：打个招呼、投喂点心',
+          hint: '例如：问候',
           // 打开 sheet 就能直接输入。
           autofocus: true,
         ),
