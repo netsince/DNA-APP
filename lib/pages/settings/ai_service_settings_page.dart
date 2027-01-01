@@ -47,7 +47,12 @@ import 'sampler_settings_page.dart';
 /// 不会静默丢失;另有 `test/ai_service_page_render_test.dart` 真正把
 /// 页面渲染出来断言配置项存在,锁死这个回归。
 class AiServiceSettingsPage extends StatefulWidget {
-  const AiServiceSettingsPage({super.key, required this.controller});
+  const AiServiceSettingsPage({
+    super.key,
+    required this.controller,
+    this.focusItemId,
+  });
+  final String? focusItemId;
   final AppController controller;
 
   @override
@@ -83,8 +88,9 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
   void _initValues() {
     final s = widget.controller.settings;
     final LlmProvider provider = widget.controller.llmProvider;
-    final String baseUrl =
-        provider.fixedBaseUrl ? provider.defaultBaseUrl : s.baseUrl;
+    final String baseUrl = provider.fixedBaseUrl
+        ? provider.defaultBaseUrl
+        : s.baseUrl;
     if (!_controllersReady) {
       _baseUrlCtrl = TextEditingController(text: baseUrl);
       _apiKeyCtrl = TextEditingController(text: s.apiKey);
@@ -107,9 +113,9 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
   }
 
   Future<void> _saveApi() => widget.controller.saveApiConfig(
-        baseUrl: _baseUrlCtrl.text,
-        apiKey: _apiKeyCtrl.text,
-      );
+    baseUrl: _baseUrlCtrl.text,
+    apiKey: _apiKeyCtrl.text,
+  );
 
   Future<void> _checkApi() async {
     setState(() {
@@ -199,25 +205,25 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
   /// 集中构造而非分散传参 —— 新增字段时只需改这里,
   /// 子组件漏用会在渲染契约测试里暴露。
   AiServicePageContract get _contract => AiServicePageContract(
-        controller: widget.controller,
-        baseUrlController: _baseUrlCtrl,
-        apiKeyController: _apiKeyCtrl,
-        checkingApi: _checkingApi,
-        loadingModels: _loadingModels,
-        apiValidated: _apiValidated,
-        apiMessage: _apiMessage,
-        modelsError: _modelsError,
-        models: _models,
-        selectedModel: _selectedModel,
-        onSaveApi: _saveApi,
-        onCheckApi: _checkApi,
-        onFetchModels: _fetchModels,
-        onPickModel: _pickModel,
-        onSaveModel: _saveModel,
-        onSelectProvider: _selectProvider,
-        onAddCustomModel: _addCustomModel,
-        onResetValues: _initValues,
-      );
+    controller: widget.controller,
+    baseUrlController: _baseUrlCtrl,
+    apiKeyController: _apiKeyCtrl,
+    checkingApi: _checkingApi,
+    loadingModels: _loadingModels,
+    apiValidated: _apiValidated,
+    apiMessage: _apiMessage,
+    modelsError: _modelsError,
+    models: _models,
+    selectedModel: _selectedModel,
+    onSaveApi: _saveApi,
+    onCheckApi: _checkApi,
+    onFetchModels: _fetchModels,
+    onPickModel: _pickModel,
+    onSaveModel: _saveModel,
+    onSelectProvider: _selectProvider,
+    onAddCustomModel: _addCustomModel,
+    onResetValues: _initValues,
+  );
 
   /// 顶栏「⋮」菜单的命令。
   ///
@@ -251,25 +257,36 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('AI 服务'),
+        title: const FitText('模型与连接'),
         actions: <Widget>[
           // 菜单命令而不是「打开一整页」；itemBuilder 在展开时才读模式,
           // 所以「切换简易/完整模式」的文案永远是最新的那一个。
+          IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: '连接选项与请求超时',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AiServiceMorePage(
+                  controller: widget.controller,
+                  initialTab: 2,
+                ),
+              ),
+            ),
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: '更多设置',
             onSelected: _onMoreAction,
             itemBuilder: (BuildContext menuContext) {
-              final bool isSimple =
-                  widget.controller.settings.simpleModelMode;
+              final bool isSimple = widget.controller.settings.simpleModelMode;
               return <PopupMenuEntry<String>>[
                 const PopupMenuItem<String>(
                   value: 'sampler',
                   child: FitText('采样参数'),
                 ),
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   value: 'manage',
-                  child: FitText('模型与服务商'),
+                  child: FitText(isSimple ? '连接选项' : '模型与服务商'),
                 ),
                 PopupMenuItem<String>(
                   value: 'mode',
@@ -293,7 +310,10 @@ class _AiServiceSettingsPageState extends State<AiServiceSettingsPage> {
                   child: ListView(
                     padding: AppInsets.page,
                     children: <Widget>[
-                      AiServiceSimpleView(contract: _contract),
+                      AiServiceSimpleView(
+                        contract: _contract,
+                        focusItemId: widget.focusItemId,
+                      ),
                     ],
                   ),
                 )

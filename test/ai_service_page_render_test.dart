@@ -21,9 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// 重构后结构:
 /// * 主页:精简模式 = 连接参数 + 模型选择;完整模式 = 平铺模型列表;
-/// * 右上角 `⋮` = [AiServiceMorePage],精简模式只有「其他」tab、
-///   完整模式有「模型 / 服务商 / 其他」;
-/// * 简易模式开关与全局采样参数都在「其他」tab 里。
+/// * 右上角 `⋮` = [AiServiceMorePage],精简模式只有「连接选项」tab、
+///   完整模式有「模型 / 服务商 / 连接选项」;
+/// * 简易模式开关与全局采样参数都在「连接选项」tab 里。
 class FakeHiveService extends HiveService {
   @override
   Future<void> init() async {}
@@ -88,9 +88,9 @@ void main() {
       await pumpHome(t, c);
 
       expect(findText('新手简易模式'), findsNothing,
-          reason: '模式开关已移到 ⋮ → 其他');
+          reason: '模式开关已移到 ⋮ → 连接选项');
       expect(findText('采样参数微调'), findsNothing,
-          reason: '采样参数已移到 ⋮ → 其他');
+          reason: '采样参数已移到 ⋮ → 连接选项');
     });
 
     testWidgets('完整模式：平铺模型列表,且不再有快速切换按钮', (WidgetTester t) async {
@@ -122,14 +122,14 @@ void main() {
   });
 
   group('⋮ 分栏页', () {
-    testWidgets('精简模式：只有「其他」,没有分栏栏', (WidgetTester t) async {
+    testWidgets('精简模式：只有「连接选项」,没有分栏栏', (WidgetTester t) async {
       final AppController c = await boot();
       await c.toggleSimpleModelMode(true);
       await pumpMore(t, c);
 
-      expect(findText('其他'), findsNothing, reason: '只有一栏时不显示 TabBar');
+      expect(findText('连接选项'), findsNothing, reason: '只有一栏时不显示 TabBar');
       expect(find.byType(TabBar), findsNothing);
-      // 「其他」栏的两样东西必须都在。
+      // 「连接选项」栏的两样东西必须都在。
       expect(findText('新手简易模式'), findsWidgets);
       expect(findText('全局默认采样参数'), findsWidgets);
     });
@@ -142,15 +142,15 @@ void main() {
       expect(find.byType(TabBar), findsOneWidget);
       expect(findText('模型'), findsWidgets);
       expect(findText('服务商'), findsWidgets);
-      expect(findText('其他'), findsWidgets);
+      expect(findText('连接选项'), findsWidgets);
     });
 
-    testWidgets('完整模式：切到「其他」栏能看到开关与采样', (WidgetTester t) async {
+    testWidgets('完整模式：切到「连接选项」栏能看到开关与采样', (WidgetTester t) async {
       final AppController c = await boot();
       await c.toggleSimpleModelMode(false);
       await pumpMore(t, c);
 
-      await t.tap(findText('其他').last);
+      await t.tap(findText('连接选项').last);
       await t.pumpAndSettle();
 
       expect(findText('新手简易模式'), findsWidgets,
@@ -173,12 +173,12 @@ void main() {
       expect(find.byType(ListView), findsWidgets);
     });
 
-    testWidgets('其他栏的开关能真正切换模式', (WidgetTester t) async {
+    testWidgets('连接选项栏的开关能真正切换模式', (WidgetTester t) async {
       final AppController c = await boot();
       await c.toggleSimpleModelMode(false);
       await pumpMore(t, c);
 
-      await t.tap(findText('其他').last);
+      await t.tap(findText('连接选项').last);
       await t.pumpAndSettle();
 
       await t.tap(find.byType(Switch).first);
@@ -188,7 +188,7 @@ void main() {
           reason: '开关必须真的写入设置');
     });
 
-    testWidgets('在「其他」栏切换简易模式后,分栏栏立刻反映(无需退出重进)',
+    testWidgets('在「连接选项」栏切换简易模式后,分栏栏立刻反映(无需退出重进)',
         (WidgetTester t) async {
       final AppController c = await boot();
       await c.toggleSimpleModelMode(false);
@@ -197,27 +197,27 @@ void main() {
       // 完整模式:三栏 + TabBar。
       expect(find.byType(TabBar), findsOneWidget);
 
-      // 切到「其他」栏,打开简易模式。
-      await t.tap(findText('其他').last);
+      // 切到「连接选项」栏,打开简易模式。
+      await t.tap(findText('连接选项').last);
       await t.pumpAndSettle();
       await t.tap(find.byType(Switch).first);
       await t.pumpAndSettle();
 
-      // 不退出本页 —— TabBar 必须当场消失,且直接显示「其他」栏内容。
+      // 不退出本页 —— TabBar 必须当场消失,且直接显示「连接选项」栏内容。
       expect(c.settings.simpleModelMode, isTrue);
       expect(find.byType(TabBar), findsNothing,
           reason: '切到精简模式后 TabBar 应当场消失,'
               '用户不必退出页面再进来');
       expect(findText('新手简易模式'), findsWidgets,
-          reason: '精简模式下应当场显示「其他」栏内容');
+          reason: '精简模式下应当场显示「连接选项」栏内容');
 
-      // 再切回完整模式,三栏要回来,且停在「其他」栏。
+      // 再切回完整模式,三栏要回来,且停在「连接选项」栏。
       await t.tap(find.byType(Switch).first);
       await t.pumpAndSettle();
       expect(find.byType(TabBar), findsOneWidget,
           reason: '切回完整模式后三栏应当场恢复');
       expect(findText('新手简易模式'), findsWidgets,
-          reason: '恢复后应仍停在「其他」栏(索引钉在 2),'
+          reason: '恢复后应仍停在「连接选项」栏(索引钉在 2),'
               '而不是跳到「模型」栏导致内容与标题对不上');
     });
 

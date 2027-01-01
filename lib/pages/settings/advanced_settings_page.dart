@@ -5,8 +5,10 @@ import 'package:dna/theme/tokens.dart';
 import '../../services/update_service.dart';
 import '../../state/app_controller.dart';
 import '../../utils/ui_feedback.dart';
+
 import 'package:dna/widgets/app_content_frame.dart';
 import 'package:dna/widgets/fit_text.dart';
+
 import '../splash/splash_animations.dart';
 import '../splash/splash_preview_dialog.dart';
 import 'free_image_settings_page.dart';
@@ -23,17 +25,45 @@ class AdvancedSettingsPage extends StatefulWidget {
 
 class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   late final TextEditingController _cmdCtrl;
-  static const _clearCmd = 'CLEAR ALL DATAS YES I DO THIS PLEASE DEL MY DATAS THANK YOU 114514';
+  static const _clearCmd =
+      'CLEAR ALL DATAS YES I DO THIS PLEASE DEL MY DATAS THANK YOU 114514';
 
   @override
-  void initState() { super.initState(); _cmdCtrl = TextEditingController(); }
+  void initState() {
+    super.initState();
+    _cmdCtrl = TextEditingController();
+  }
 
   @override
-  void dispose() { _cmdCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    _cmdCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _run() async {
     final cmd = _cmdCtrl.text;
     if (cmd == _clearCmd) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('清空全部数据？'),
+          content: const Text('本机数据将被清空。请先确认已导出需要保留的备份。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                '清空全部数据',
+                style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+              ),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
       await widget.controller.clearAllData();
       if (!mounted) return;
       _cmdCtrl.clear();
@@ -78,7 +108,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const FitText('高级')),
+      appBar: AppBar(title: const FitText('开发者选项')),
       body: AppContentFrame(
         maxWidth: AppSize.pageMaxWidth,
         child: ListView(
@@ -89,25 +119,44 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
               decoration: BoxDecoration(
                 color: cs.errorContainer.withValues(alpha: AppAlpha.a30),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: cs.error.withValues(alpha: AppAlpha.a30)),
+                border: Border.all(
+                  color: cs.error.withValues(alpha: AppAlpha.a30),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Row(
                     children: <Widget>[
-                      Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: cs.error,
+                      ),
                       const SizedBox(width: 8),
-                      FitText('危险操作', style: TextStyle(fontWeight: AppWeight.medium, color: cs.error, fontSize: AppFontSize.subtitle)),
+                      FitText(
+                        '危险操作',
+                        style: TextStyle(
+                          fontWeight: AppWeight.medium,
+                          color: cs.error,
+                          fontSize: AppFontSize.subtitle,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  FitText('输入命令并执行。命令大小写敏感。请确保您清楚自己在做什么。',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  FitText(
+                    '命令区分大小写。部分操作不可撤销。',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: _cmdCtrl,
-                    decoration: const InputDecoration(labelText: '输入命令', isDense: true),
+                    decoration: const InputDecoration(
+                      labelText: '输入命令',
+                      isDense: true,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
@@ -140,9 +189,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
               child: ListTile(
                 leading: const Icon(Icons.theaters_outlined),
                 title: const FitText('预览开场动画'),
-                subtitle: FitText(
-                  '当前：${_currentSplashAnimation.label}',
-                ),
+                subtitle: FitText('当前：${_currentSplashAnimation.label}'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _previewSplash,
               ),
@@ -174,9 +221,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
 
   /// 预览要和启动时看到的一致：引导没走完时启动播的是首次启动动画。
   SplashAnimationSpec get _currentSplashAnimation => effectiveSplashAnimation(
-        storedId: widget.controller.settings.splashAnimation,
-        completedOobe: widget.controller.settings.completedOobe,
-      );
+    storedId: widget.controller.settings.splashAnimation,
+    completedOobe: widget.controller.settings.completedOobe,
+  );
 
   Future<void> _previewSplash() async {
     await showSplashPreviewDialog(

@@ -41,7 +41,7 @@ class AiServiceAdvancedView extends StatelessWidget {
             child: AppEmptyState(
               icon: Icons.bolt_rounded,
               title: '暂无模型预设',
-              description: '前往右上角「⋮ → 模型与服务商管理」添加模型预设',
+              description: '在「更多设置 → 模型与服务商」中添加预设',
             ),
           );
         }

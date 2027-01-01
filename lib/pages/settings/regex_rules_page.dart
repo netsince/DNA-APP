@@ -13,7 +13,7 @@ import 'package:dna/widgets/form_fields.dart';
 import 'package:dna/widgets/form_sheet.dart';
 import 'package:dna/widgets/setting_section.dart';
 
-/// 消息清洗规则管理页。
+/// 消息替换规则管理页。
 ///
 /// **本次改造**(见 `SETTINGS_AUDIT.md`):
 /// * 顶部用途说明卡片(89 字整段)改写为 `SettingSection` 短说明
@@ -89,7 +89,7 @@ class _RegexRulesPageState extends State<RegexRulesPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const FitText('消息清洗规则'),
+        title: const FitText('消息替换规则'),
         actions: <Widget>[
           IconButton(
             onPressed: _add,
@@ -103,29 +103,14 @@ class _RegexRulesPageState extends State<RegexRulesPage> {
         child: ListView(
           padding: AppInsets.page,
           children: <Widget>[
-            // ===== 用途说明(不再用手写卡片样板) =====
-            SettingSection(
-              icon: Icons.auto_fix_high_outlined,
-              title: '清洗规则能做什么',
-              description: '让 AI 的回复显示得更干净。',
-              children: <Widget>[
-                SettingHint(
-                  '1. 去掉每句话末尾多余的口癖',
-                  icon: Icons.filter_alt_outlined,
-                ),
-                SettingHint('2. 去掉 *星号* 包起来的动作描写'),
-                SettingHint('3. 替换常写错的字，或屏蔽不想看到的词'),
-              ],
-            ),
-
-            AppSpacing.hLg,
-
+            if (_rules.isNotEmpty)
+              const SettingHint('按顺序执行，可拖动排序'),
             // ===== 规则列表（条目集合，非设置项堆叠）=====
             if (_rules.isEmpty)
               AppEmptyState(
                 icon: Icons.find_replace,
-                title: '还没有清洗规则',
-                description: '创建第一条规则，让回复变干净。',
+                title: '暂无替换规则',
+                description: '使用正则表达式过滤或替换回复内容。',
                 actionLabel: '新增规则',
                 actionIcon: Icons.add,
                 onAction: _add,
@@ -207,7 +192,7 @@ class _RegexRulesPageState extends State<RegexRulesPage> {
           ? FloatingActionButton.extended(
               onPressed: _add,
               icon: const Icon(Icons.add),
-              label: const FitText('新增清洗规则'),
+              label: const FitText('新增替换规则'),
             )
           : null,
     );
@@ -271,7 +256,7 @@ class _RegexRuleSheetState extends State<_RegexRuleSheet> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return FormSheet(
-      title: widget.existing == null ? '新增清洗规则' : '编辑清洗规则',
+      title: widget.existing == null ? '新增替换规则' : '编辑替换规则',
       submitLabel: '保存规则',
       onSubmit: _submit,
       children: <Widget>[
@@ -280,7 +265,7 @@ class _RegexRuleSheetState extends State<_RegexRuleSheet> {
           id: 'pattern',
           label: '要匹配的文字',
           hint: r'例如：\*[^*]+\* 或 (喵|喵呜)',
-          helperText: '用「模式」描述想找的文字，方括号和竖线表示可选',
+          helperText: '支持正则表达式',
           // 打开 sheet 就能直接输入。
           autofocus: true,
           // 一输入就清掉必填错误（FormTextField 只清草稿，重建归页面）。
@@ -295,7 +280,7 @@ class _RegexRuleSheetState extends State<_RegexRuleSheet> {
         Align(
           alignment: Alignment.centerLeft,
           child: FitText(
-            '规则按从上到下的顺序生效，写错的规则会被自动跳过。',
+            '规则从上到下执行，自动跳过无效表达式。',
             style: AppTextStyles.caption(theme).copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

@@ -1,5 +1,9 @@
 import 'message_attachment.dart';
 
+/// [Conversation.copyWith] 里 `storyTimeEnabled` 的哨兵：区分「没传这个参数」
+/// 与「显式传 null（跟随全局设置）」。
+const Object _unsetStoryTimeEnabled = Object();
+
 class Conversation {
   const Conversation({
     required this.id,
@@ -20,6 +24,8 @@ class Conversation {
     this.bgmAnimated = false,
     this.createdAt = 0,
     this.updatedAt = 0,
+    this.storyTime,
+    this.storyTimeEnabled,
   });
 
   final String id;
@@ -54,6 +60,22 @@ class Conversation {
   /// 「最近更新」两种排序都用它。老数据同样由 [fromJson] 回填。
   final int updatedAt;
 
+  /// 剧情时间：会话级的虚构时钟。为空表示没设定过，按现实时间。
+  ///
+  /// 只在开启「剧情时间」后才会被写入（见 [storyTimeEnabled]），
+  /// 每发一轮消息往前推进一点，见 `chat_actions_send.dart` 的 `_send`。
+  final DateTime? storyTime;
+
+  /// 剧情时间开关的**会话级覆盖**。
+  ///
+  /// * null  = 跟随设置里的全局开关（默认）；
+  /// * true  = 这个会话强制开启；
+  /// * false = 这个会话强制关闭。
+  ///
+  /// 新会话永远是 null，因此「继承上一次的选择」由全局开关（持久化）保证：
+  /// 上次开过，新会话默认就是开；上次关了，新会话默认就是关。
+  final bool? storyTimeEnabled;
+
   Conversation copyWith({
     String? taId,
     String? worldId,
@@ -72,6 +94,10 @@ class Conversation {
     bool? bgmAnimated,
     int? createdAt,
     int? updatedAt,
+    DateTime? storyTime,
+    // 用哨兵而不是可空参数：`??` 合并表达不了「把这个覆盖值清回 null
+    // （跟随全局）」，而「跟随设置」正是会话设定下拉里的一个选项。
+    Object? storyTimeEnabled = _unsetStoryTimeEnabled,
   }) {
     return Conversation(
       id: id,
@@ -92,6 +118,10 @@ class Conversation {
       bgmAnimated: bgmAnimated ?? this.bgmAnimated,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      storyTime: storyTime ?? this.storyTime,
+      storyTimeEnabled: identical(storyTimeEnabled, _unsetStoryTimeEnabled)
+          ? this.storyTimeEnabled
+          : storyTimeEnabled as bool?,
     );
   }
 
@@ -115,6 +145,8 @@ class Conversation {
       'bgmAnimated': bgmAnimated,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
+      if (storyTime != null) 'storyTime': storyTime!.toIso8601String(),
+      if (storyTimeEnabled != null) 'storyTimeEnabled': storyTimeEnabled,
     };
   }
 
@@ -174,6 +206,8 @@ class Conversation {
       bgmAnimated: (json['bgmAnimated'] as bool?) ?? false,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      storyTime: DateTime.tryParse((json['storyTime'] as String?) ?? ''),
+      storyTimeEnabled: json['storyTimeEnabled'] as bool?,
     );
   }
 

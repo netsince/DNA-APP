@@ -15,6 +15,7 @@ import '../../services/auth_service.dart';
 import '../../state/app_controller.dart';
 import '../../utils/platform_capabilities.dart';
 import 'spec/settings_fields_page.dart';
+import 'settings_usage_store.dart';
 import 'spec/settings_spec.dart';
 import 'spec/settings_tree.dart';
 
@@ -97,7 +98,7 @@ List<SettingsGroup> settingsCatalog(AppController controller) {
 
 /// 把一条入口声明变成页面。
 ///
-/// [focusItemId] 只在字段页有意义：从搜索跳进来时，命中的那一条会展开并
+/// [focusItemId] 也可定位手写页的分区：从搜索跳进来时，命中的那一条会展开并
 /// 滚到可见位置。
 Widget buildSettingsEntryPage(
   SettingsEntrySpec spec,
@@ -112,6 +113,9 @@ Widget buildSettingsEntryPage(
         focusItemId: focusItemId,
       );
     case CustomEntry entry:
+      if (focusItemId != null && entry.focusedBuilder != null) {
+        return entry.focusedBuilder!(controller, focusItemId);
+      }
       return entry.builder(controller);
   }
 }
@@ -155,7 +159,8 @@ class _FieldsEntryHostState extends State<_FieldsEntryHost> {
   /// 解析一次运行态：先补齐宿主自己知道的能力，再交给声明里的钩子。
   Future<void> _resolveRuntime() async {
     bool enrolled = false;
-    if (PlatformCapabilities.biometricAuthSupported) {
+    if (widget.entry.id == 'security' &&
+        PlatformCapabilities.biometricAuthSupported) {
       enrolled = await AuthService.canCheckBiometrics();
     }
     SettingsRuntime base = SettingsRuntime(
@@ -189,4 +194,54 @@ class _FieldsEntryHostState extends State<_FieldsEntryHost> {
       focusItemId: widget.focusItemId,
     );
   }
+}
+
+/// 从会话入口进入同一份全局设置，返回时保留聊天页面。
+Future<void> showChatSettings(
+  BuildContext context,
+  AppController controller,
+) async {
+  const shortcuts = <String, String?>{
+    'aiService': null,
+    'promptStrategy': 'length',
+    'conversationSummary': null,
+    'chatAppearance': null,
+    'conversationAdvanced': null,
+    'conversationSend': null,
+  };
+  final entries = settingsCatalog(controller)
+      .expand((g) => g.entries)
+      .where((e) => shortcuts.containsKey(e.spec.id));
+  final choice = await showModalBottomSheet<SettingsEntry>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('聊天设置'), subtitle: Text('更改将影响所有对话')),
+          for (final e in entries)
+            ListTile(
+              leading: Icon(e.icon),
+              title: Text(e.title),
+              subtitle: Text(e.subtitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(ctx, e),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  SettingsUsageStore.instance.record(choice.spec.id);
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => buildSettingsEntryPage(
+        choice.spec,
+        controller,
+        focusItemId: shortcuts[choice.spec.id],
+      ),
+    ),
+  );
 }

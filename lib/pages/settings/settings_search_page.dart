@@ -18,6 +18,7 @@ import '../../widgets/fit_text.dart';
 import '../../widgets/state_views.dart';
 import 'settings_catalog.dart';
 import 'settings_search_sections.dart';
+import 'settings_search_terms.dart';
 import 'settings_usage_store.dart';
 import 'spec/settings_fields_page.dart';
 import 'spec/settings_spec.dart';
@@ -28,46 +29,65 @@ class SettingsSearchHit {
   SettingsSearchHit.entry({required this.entry, required this.group})
     : section = null,
       item = null,
-      haystack = <String>[
-        group,
-        entry.title,
-        entry.subtitle,
-        entry.id,
-      ].join(' ').toLowerCase();
-
+      target = null;
   SettingsSearchHit.field({
     required this.entry,
     required this.group,
-    required SettingSectionSpec section,
-    required SettingItemSpec item,
-  }) : section = section,
-       item = item,
-       haystack = <String>[
-         group,
-         entry.title,
-         section.title,
-         ?section.description,
-         ...item.searchTerms,
-         item.id,
-       ].join(' ').toLowerCase();
+    required this.section,
+    required this.item,
+  }) : target = null;
+  SettingsSearchHit.custom({
+    required this.entry,
+    required this.group,
+    required this.target,
+  }) : section = null,
+       item = null;
 
+  final SearchTarget? target;
+  String? get focusId => target?.$1 ?? item?.id;
   final SettingsEntrySpec entry;
   final String group;
   final SettingSectionSpec? section;
   final SettingItemSpec? item;
 
-  /// 预处理过的小写检索串：建索引时算一次，输入时只做 contains。
-  final String haystack;
+  late final String aliases = normalizeSearch(
+    target?.$3 ?? settingsAliases[item?.id ?? entry.id] ?? '',
+  );
+  late final String haystack = normalizeSearch(
+    [
+      group,
+      entry.title,
+      if (!isField) entry.subtitle,
+      if (section != null) section!.title,
+      ?section?.description,
+      ...?item?.searchTerms,
+    ].join(' '),
+  );
+  late final String _normalizedTitle = normalizeSearch(title);
+  static String normalizeSearch(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+  int rank(String q) {
+    if (_normalizedTitle == q) return 5;
+    if (_normalizedTitle.contains(q)) return 4;
+    if (aliases.contains(q)) return 3;
+    return haystack.contains(q) ? 1 : 0;
+  }
 
-  bool get isField => item != null;
-
-  /// 主标题：字段命中显示字段名，入口命中显示入口名。
-  String get title => item?.title ?? entry.title;
-
-  /// 副标题：字段命中显示所在位置。
-  String get subtitle => item == null
-      ? entry.subtitle
-      : '${entry.title} · ${section?.title ?? ''}';
+  bool get isField => item != null || target != null;
+  String get title => target?.$2 ?? item?.title ?? entry.title;
+  String get subtitle {
+    if (target != null) {
+      if (target!.$1 == 'timeout' || target!.$1 == 'mode') {
+        return '${entry.title} · 连接选项';
+      }
+      return target!.$1.startsWith('details.')
+          ? '${entry.title} · 叙事细节'
+          : entry.title;
+    }
+    return item == null
+        ? entry.subtitle
+        : '${entry.title} · ${section?.title ?? ''}';
+  }
 
   IconData? get icon => entry.icon;
 }
@@ -87,14 +107,47 @@ List<SettingsSearchHit> buildSettingsSearchIndex(AppController controller) {
   for (final SettingsEntrySpec spec in entries) {
     if (spec.visibleWhen != null && !spec.visibleWhen!(runtime)) continue;
     // 平台能力不满足的入口不参与搜索（与旧行为一致）。
-    if (!settingsGateOpen(spec.gate)) continue;
+    if (!settingsGateOpen(spec.gate) || spec.id == 'updateCheck') continue;
     final String groupTitle = settingsGroupById(spec.groupId).title;
     hits.add(SettingsSearchHit.entry(entry: spec, group: groupTitle));
+    for (final target
+        in customSearchTargets[spec.id] ?? const <SearchTarget>[]) {
+      if (target.$1 == 'thinking' &&
+          controller.settings.simpleModelMode &&
+          controller.settings.provider != 'deepseek') {
+        continue;
+      }
+      hits.add(
+        SettingsSearchHit.custom(
+          entry: spec,
+          group: groupTitle,
+          target: target,
+        ),
+      );
+    }
     if (spec is! FieldsEntry) continue;
     for (final SettingSectionSpec section in spec.sections) {
       for (final SettingItemSpec item in section.items) {
         if (!item.searchable) continue;
-        if (!settingsItemVisible(item, runtime)) continue;
+        // 未探测生物识别前也能查到入口，进入后由宿主展示设备限制。
+        if (!settingsItemVisible(item, runtime) &&
+            !item.id.startsWith('security.requireAuthFor')) {
+          final parent = searchParents[item.id];
+          if (parent != null) {
+            hits.add(
+              SettingsSearchHit.custom(
+                entry: spec,
+                group: groupTitle,
+                target: (
+                  parent.$1,
+                  '${item.title}（${parent.$2}）',
+                  settingsAliases[item.id] ?? '',
+                ),
+              ),
+            );
+          }
+          continue;
+        }
         hits.add(
           SettingsSearchHit.field(
             entry: spec,
@@ -123,10 +176,12 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
   final TextEditingController _controller = TextEditingController();
   String _query = '';
 
-  /// 整页只建一次：树在页面存活期间不变，按键时只做过滤。
-  late final List<SettingsSearchHit> _all = buildSettingsSearchIndex(
-    widget.controller,
-  );
+  late List<SettingsSearchHit> _all;
+  void _refreshIndex() {
+    if (mounted) {
+      setState(() => _all = buildSettingsSearchIndex(widget.controller));
+    }
+  }
 
   /// 「常用 / 最近使用」的两个 id 列表（来自使用记录）。
   List<String> _mostUsed = <String>[];
@@ -135,6 +190,8 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
   @override
   void initState() {
     super.initState();
+    _all = buildSettingsSearchIndex(widget.controller);
+    widget.controller.settingsChanges.addListener(_refreshIndex);
     _loadUsage();
   }
 
@@ -150,22 +207,24 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
 
   @override
   void dispose() {
+    widget.controller.settingsChanges.removeListener(_refreshIndex);
     _controller.dispose();
     super.dispose();
   }
 
-  void _open(SettingsSearchHit hit) {
+  Future<void> _open(SettingsSearchHit hit) async {
     // 记一次打开：常用/最近使用靠它。
     SettingsUsageStore.instance.record(hit.entry.id);
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => buildSettingsEntryPage(
           hit.entry,
           widget.controller,
-          focusItemId: hit.item?.id,
+          focusItemId: hit.focusId,
         ),
       ),
     );
+    if (mounted) await _loadUsage();
   }
 
   @override
@@ -177,7 +236,8 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
       recentIds: _recent,
     );
     final bool searching = _query.trim().isNotEmpty;
-    final bool nothingMatched = searching &&
+    final bool nothingMatched =
+        searching &&
         sections.every((SettingsSearchSection s) => s.hits.isEmpty);
 
     return Scaffold(
@@ -196,8 +256,8 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
       body: nothingMatched
           ? AppEmptyState(
               icon: Icons.search_off_outlined,
-              title: '没有找到「$_query」相关的设置',
-              description: '换个说法试试，比如搜「主题」「音色」「备份」。',
+              title: '未找到与「$_query」相关的设置',
+              description: '请尝试其他关键词。',
             )
           // 分区呈现：没搜索词时是「常用 / 最近使用」；有搜索词时按设置分组归并。
           // 行仍是直接贴在 surface 上、行间一根 Divider —— 每条结果形状一致，
@@ -208,10 +268,7 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
                 padding: AppInsets.page,
                 children: <Widget>[
                   for (final SettingsSearchSection section in sections) ...[
-                    _SectionHeader(
-                      title: section.title,
-                      hint: section.hint,
-                    ),
+                    _SectionHeader(title: section.title, hint: section.hint),
                     for (final SettingsSearchHit hit in section.hits) ...[
                       ListTile(
                         contentPadding: AppInsets.tile,
@@ -221,8 +278,8 @@ class _SettingsSearchPageState extends State<SettingsSearchPage> {
                         ),
                         title: FitText(hit.title),
                         // 结果按分组分区展示，分组名已经是分区标题；行内再拼一遍
-                  // 就是同一句读两遍，还把副标题挤成「分组 · 条目 · 段」三级。
-                  subtitle: FitText(hit.subtitle),
+                        // 就是同一句读两遍，还把副标题挤成「分组 · 条目 · 段」三级。
+                        subtitle: FitText(hit.subtitle),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _open(hit),
                       ),

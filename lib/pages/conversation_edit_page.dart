@@ -38,6 +38,11 @@ class _ConversationEditPageState extends State<ConversationEditPage> {
     _draft.select('ta', widget.conversation.taId);
     _draft.select('world', widget.conversation.worldId);
     _draft.select('identity', widget.conversation.identityId);
+    _draft.select('storyTime', switch (widget.conversation.storyTimeEnabled) {
+      true => 'on',
+      false => 'off',
+      null => '',
+    });
     _draft.controller('note').text = widget.conversation.note;
   }
 
@@ -77,6 +82,12 @@ class _ConversationEditPageState extends State<ConversationEditPage> {
       // 传 null 等于永远清不掉已选身份（getIdentityById 对空串同样返回 null）。
       identityId: _draft.selection('identity') ?? '',
       note: _draft.text('note'),
+      // 空串/null = 跟随设置；'on'/'off' = 本会话单独开/关。
+      storyTimeEnabled: switch (_draft.selection('storyTime')) {
+        'on' => true,
+        'off' => false,
+        _ => null,
+      },
     );
     await widget.controller.upsertConversation(updated);
     if (!mounted) return;
@@ -167,6 +178,24 @@ class _ConversationEditPageState extends State<ConversationEditPage> {
             title: '备注',
             children: <Widget>[
               FormTextField(draft: _draft, id: 'note', label: '可选备注'),
+            ],
+          ),
+          FormSection(
+            title: '高级',
+            children: <Widget>[
+              FormEntitySelect(
+                draft: _draft,
+                id: 'storyTime',
+                label: '剧情时间',
+                allowNone: true,
+                noneLabel: '跟随设置',
+                selectNoneInitially: true,
+                options: const <FormOption>[
+                  (value: 'on', label: '开启'),
+                  (value: 'off', label: '关闭'),
+                ],
+                onChanged: (_) => setState(() {}),
+              ),
             ],
           ),
         ],

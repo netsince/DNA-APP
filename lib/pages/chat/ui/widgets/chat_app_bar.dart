@@ -39,6 +39,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onToggleTokens,
     required this.onManageSnapshots,
     required this.onExport,
+    this.onSettings,
     this.backgroundMode = '',
     this.ta,
     this.titleOverride,
@@ -46,6 +47,8 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.showAppBarScrim = false,
     this.immersiveHidden = false,
     this.onToggleImmersive,
+    this.storyTimeEnabled = false,
+    this.onOpenStoryTime,
   });
 
   final bool searching;
@@ -71,6 +74,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onToggleTokens;
   final Future<void> Function() onManageSnapshots;
   final Future<void> Function() onExport;
+  final VoidCallback? onSettings;
   final String backgroundMode;
   final TA? ta;
   final String? titleOverride;
@@ -88,6 +92,12 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// 切换沉浸（⋮ 菜单里的「沉浸模式 / 退出沉浸」）。为 null 时不渲染该菜单项。
   final VoidCallback? onToggleImmersive;
+
+  /// 「剧情时间」是否可用：开关关着时菜单项不出现。
+  final bool storyTimeEnabled;
+
+  /// 打开「剧情时间」面板（设定故事里现在几点）。
+  final VoidCallback? onOpenStoryTime;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +191,13 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                     onSelected: onToggleBgmAnimation,
                   ),
                   RowAction(
+                    id: 'story_time',
+                    label: '剧情时间',
+                    icon: Icons.schedule_outlined,
+                    visible: storyTimeEnabled && onOpenStoryTime != null,
+                    onSelected: () => onOpenStoryTime?.call(),
+                  ),
+                  RowAction(
                     id: 'range_summary',
                     label: '范围总结',
                     icon: Icons.summarize_outlined,
@@ -217,6 +234,10 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                     itemStyle: RowActionItemStyle.compactRow,
                     visible: onToggleImmersive != null,
                     onSelected: () => onToggleImmersive?.call(),
+                  ),
+                  if(onSettings!=null) RowAction(
+                    id:'chat_settings',label:'聊天设置',icon:Icons.tune,
+                    itemStyle:RowActionItemStyle.compactRow,onSelected:onSettings!,
                   ),
                   RowAction(
                     id: 'export',

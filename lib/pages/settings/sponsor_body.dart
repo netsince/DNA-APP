@@ -184,7 +184,7 @@ class _SponsorBodyState extends State<SponsorBody> {
           Icon(Icons.favorite_border, size: 32, color: scheme.outline),
           const SizedBox(height: 8),
           Text(
-            '还没有赞助者，成为第一个支持者吧',
+            '暂无赞助记录',
             style: Theme.of(
               context,
             ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),

@@ -66,6 +66,7 @@ const Map<String, SettingsValueKind> settingsKeyKinds =
       'chatSwipeSwitch': SettingsValueKind.boolean,
       'showTokenDashboard': SettingsValueKind.boolean,
       'enableForking': SettingsValueKind.boolean,
+      'storyTimeEnabled': SettingsValueKind.boolean,
       'enableCommandMacros': SettingsValueKind.boolean,
       'enableRegexReplacement': SettingsValueKind.boolean,
       'regexRules': SettingsValueKind.object,
@@ -183,6 +184,8 @@ AppSettings applySettingsPatch(AppSettings s, String key, Object? value) {
       return s.copyWith(showTokenDashboard: _asBool(value));
     case 'enableForking':
       return s.copyWith(enableForking: _asBool(value));
+    case 'storyTimeEnabled':
+      return s.copyWith(storyTimeEnabled: _asBool(value));
     case 'enableCommandMacros':
       return s.copyWith(enableCommandMacros: _asBool(value));
     case 'enableRegexReplacement':

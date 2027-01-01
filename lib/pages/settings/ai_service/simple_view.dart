@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../settings_anchor.dart';
 
 import 'package:dna/theme/tokens.dart';
 import 'package:dna/widgets/fit_text.dart';
@@ -24,7 +25,8 @@ import 'contract.dart';
 /// * 已拉取模型的可选列表
 /// * DeepSeek 思考模式卡(仅 DeepSeek 服务商)
 class AiServiceSimpleView extends StatelessWidget {
-  const AiServiceSimpleView({super.key, required this.contract});
+  const AiServiceSimpleView({super.key, required this.contract,this.focusItemId});
+ final String? focusItemId;
 
   final AiServicePageContract contract;
 
@@ -38,12 +40,12 @@ class AiServiceSimpleView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (contract.isModelMissing) _missingModelBanner(cs, ts),
-        _providerSection(),
+        anchorSetting(focusItemId,'provider',_providerSection()),
         AppSpacing.hLg,
-        _modelSection(context, cs, ts),
+        anchorSetting(focusItemId,'model',_modelSection(context, cs, ts)),
         if (contract.controller.llmProvider.id == 'deepseek') ...<Widget>[
           AppSpacing.hLg,
-          _deepseekSection(cs, ts),
+          anchorSetting(focusItemId,'thinking',_deepseekSection(cs, ts)),
         ],
       ],
     );
@@ -71,7 +73,7 @@ class AiServiceSimpleView extends StatelessWidget {
           AppSpacing.wSm,
           Expanded(
             child: FitText(
-              '未选定模型，选一个即可开始聊天',
+              '请选择模型后开始聊天',
               style: ts.bodySmall?.copyWith(color: cs.onErrorContainer),
             ),
           ),
@@ -159,7 +161,7 @@ class AiServiceSimpleView extends StatelessWidget {
           },
           onCustom: contract.onAddCustomModel,
           // 指路只出现一次：顶部告警条已经说过下一步，这里只陈述状态。
-          emptyDescription: '还没有拉取到模型',
+          emptyDescription: '暂无可用模型',
         ),
       ],
     );
@@ -178,7 +180,7 @@ class AiServiceSimpleView extends StatelessWidget {
           dense: true,
           contentPadding: EdgeInsets.zero,
           title: const FitText('深度思考'),
-          subtitle: const FitText('作答前先展开思考过程'),
+          subtitle: const FitText('回答前进行推理'),
           value: s.deepseekThinkingEnabled,
           onChanged: (bool v) async {
             await contract.controller

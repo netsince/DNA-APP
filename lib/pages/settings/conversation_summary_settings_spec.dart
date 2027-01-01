@@ -37,7 +37,7 @@ import 'spec/settings_spec.dart';
 
 /// 世界书注入的定位说明（词条本身在世界页编辑）。
 Widget _loreScopeHint() => const SettingHint(
-  '词条的编写与管理在「世界」页；这里只控制全局的生效范围与容量。',
+  '在「世界」中编辑词条',
   icon: Icons.info_outline,
 );
 
@@ -53,7 +53,6 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
       id: 'conversationSummary.trigger',
       icon: Icons.history_edu_outlined,
       title: '自动摘要',
-      description: '对话变长后，让 AI 记住前文。',
       summaryOf: (AppSettings s) => s.autoSummaryPrompt
           ? '每 ${s.summaryTurnInterval} 轮'
           : '已关闭',
@@ -63,14 +62,13 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         SettingToggle(
           id: 'conversationSummary.autoSummaryPrompt',
           title: '自动生成摘要',
-          subtitle: '满足条件时自动总结前文',
           key: 'autoSummaryPrompt',
           defaultValue: true,
         ),
         SettingInt(
           id: 'conversationSummary.summaryTurnInterval',
-          title: '每多少轮摘要一次',
-          hint: '按对话轮数计，一问一答算两轮',
+          title: '摘要间隔',
+          hint: '提问和回复各计一轮',
           key: 'summaryTurnInterval',
           defaultValue: 200,
           min: 10,
@@ -81,8 +79,8 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         ),
         SettingInt(
           id: 'conversationSummary.summaryWordThreshold',
-          title: '新增多少字后摘要',
-          hint: '与轮数条件满足任意一个即触发',
+          title: '摘要触发字数',
+          hint: '新增字数或轮数达到任一条件即生成摘要',
           key: 'summaryWordThreshold',
           defaultValue: 6000,
           min: 0,
@@ -98,14 +96,13 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
       id: 'conversationSummary.history',
       icon: Icons.inventory_2_outlined,
       title: '上下文范围',
-      description: '发给 AI 的对话范围，超出从最早的开始丢。',
+      description: '超出上限时优先保留最近的消息',
       summaryOf: (AppSettings s) =>
           '${s.maxContextMessages} 条 · ${s.maxContextTokens} Token',
       items: <SettingItemSpec>[
         SettingInt(
           id: 'conversationSummary.maxContextMessages',
-          title: '最多带上多少条消息',
-          hint: '超出后从最早的消息开始丢',
+          title: '历史消息条数上限',
           key: 'maxContextMessages',
           defaultValue: 120,
           min: 0,
@@ -117,8 +114,8 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         ),
         SettingInt(
           id: 'conversationSummary.maxContextTokens',
-          title: '最多占用多少记忆容量',
-          hint: 'Token 计量文字用量，约一个汉字一个',
+          title: '上下文容量上限',
+          hint: '以 Token 为单位，实际用量因模型而异',
           key: 'maxContextTokens',
           defaultValue: 8000,
           min: 0,
@@ -134,7 +131,6 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
       id: 'conversationSummary.lore',
       icon: Icons.public_outlined,
       title: '世界书',
-      description: '控制世界观词条被激活后如何注入对话。',
       summaryOf: (AppSettings s) =>
           '命中后 ${s.loreStickyRounds} 轮 · 最多 ${s.loreMaxEntries} 条',
       items: <SettingItemSpec>[
@@ -148,8 +144,8 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         // 这里用 SettingInt 的默认 step: 1，滑块刻度数与旧页面相同。
         SettingInt(
           id: 'conversationSummary.loreStickyRounds',
-          title: '词条命中后持续几轮',
-          hint: '词条被关键词命中后，在接下来这几轮内持续生效，避免中途「忘设定」。',
+          title: '词条生效轮数',
+          hint: '关键词匹配后，词条持续生效的轮数',
           key: 'loreStickyRounds',
           defaultValue: 3,
           min: 0,
@@ -160,8 +156,7 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         ),
         SettingInt(
           id: 'conversationSummary.loreMaxEntries',
-          title: '一次最多注入几条词条',
-          subtitle: '注入太多会冲淡人设，建议保持默认的少量。',
+          title: '单次引用词条上限',
           key: 'loreMaxEntries',
           defaultValue: 8,
           min: 0,
@@ -172,8 +167,8 @@ final FieldsEntry conversationSummaryEntry = FieldsEntry(
         ),
         SettingInt(
           id: 'conversationSummary.loreBudgetTokens',
-          title: '世界书最多占用多少容量',
-          subtitle: '超出时优先丢掉优先级低的词条。',
+          title: '世界书容量上限',
+          subtitle: '超出上限时优先保留高优先级词条',
           key: 'loreBudgetTokens',
           defaultValue: 0,
           min: 0,
