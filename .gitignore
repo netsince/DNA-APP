@@ -61,3 +61,5 @@ app.*.map.json
 /local/
 # gh CLI / 工具链写下的本机状态（设备 id 等），不随仓库分发。
 /.local/
+
+ux-review
